@@ -6,11 +6,11 @@
     selected,
     scroll,
     audioClips,
-    scale,
+    paused,
     pointerMode,
   } from "$lib/stores";
-  import { getClipDuration, getClipEndPos } from "$lib/utils";
-  import { createEventDispatcher, onMount } from "svelte";
+  import { CLIP_TRIM_HANDLE_WIDTH, getClipDuration, getClipEndPos, getClipTrimEdge } from "$lib/utils";
+  import { onMount } from "svelte";
 
   onMount(() => {
     // on unmount, deselect the clip if it is selected.
@@ -22,20 +22,15 @@
   type ResizeMode = "left" | "right";
 
   export let clip: App.Clip;
-  // this is set to 9 as a dirty default
-  export let timelineOffset: number;
+  export let getTimelineLeft: () => number;
 
   $: selectedUUID = $selected ? $selected[0] : null;
 
-  let canMoveClip = false;
+  let activePointer: number | null = null;
+  let dragStartX = 0;
+  let dragging = false;
   let resizeMode: ResizeMode | null = null;
 
-  /**
-   * The last offset of the clip. We use this to diff against the current clip
-   * offset to prevent reactivity from unnecessarily triggering the clipMove
-   * event.
-   */
-  let lastOffset = 0;
 
   let clipEl: HTMLButtonElement;
 
@@ -51,27 +46,26 @@
    */
   let initial = { start: 0, end: 0, offset: 0, duration: 0, x: 0 };
 
-  let settingsOpen = false;
+  $: snapThreshold = Math.min(1, 8 / $scaleFactor);
 
   $: clipLength = clip.media.duration - clip.start - clip.end;
 
   $: transform = `translateX(${clip.offset * $scaleFactor - $scroll}px)`;
   $: width = `${clipLength * $scaleFactor}px`;
 
-  const moveClip = (e: MouseEvent) => {
-    // subtract timelineOffset to get clientX relative to timeline
-    const offsetPos = e.clientX - timelineOffset - moveOffset + $scroll;
+  const moveClip = (e: PointerEvent) => {
+    const offsetPos = e.clientX - getTimelineLeft() - moveOffset + $scroll;
     const offset = Math.max(0, offsetPos / $scaleFactor);
 
     // update offset of clip with new offset, snapping if possible
-    clip.offset = e.shiftKey ? offset : snapOnMove(offset);
+    clip.offset = e.shiftKey ? offset : Math.max(0, snapOnMove(offset));
 
     // reassign to trigger reactivity
     if (clip.media.type === "audio") $audioClips = [...$audioClips];
     else $videoClips = [...$videoClips];
   };
 
-  const resizeClip = (e: MouseEvent) => {
+  const resizeClip = (e: PointerEvent) => {
     const dt = (e.clientX - initial.x) / $scaleFactor;
 
     let offset, start, end, duration;
@@ -81,23 +75,17 @@
     // rather, they solely use offset and duration. likewise, images don't have
     // defined durations, which means it can change!
     if (clip.media.type === "image") {
-      const threshold = 0.1 - 0.01 * $scale;
+      const threshold = snapThreshold;
+      const minDuration = Math.min(initial.duration, 1 / 60);
 
       // if we're resizing the left side of the clip, we need to change the
       // offset and duration of the clip
       if (resizeMode === "left") {
-        offset = Math.max(0, initial.offset + dt);
-        duration = Math.max(0, initial.duration - dt);
-
-        if (!e.shiftKey && Math.abs(offset - $time) < threshold) {
-          offset = $time;
-          duration = initial.duration - ($time - initial.offset);
-        }
-
-        clip.offset = offset;
-        // FIXME: if clip offset moved < 0, overall duration will begin to
-        // increase (i.e. end of clip moves)
-        clip.media.duration = duration;
+        const right = initial.offset + initial.duration;
+        offset = initial.offset + dt;
+        if (!e.shiftKey && Math.abs(offset - $time) < threshold) offset = $time;
+        clip.offset = Math.min(right - minDuration, Math.max(0, offset));
+        clip.media.duration = right - clip.offset;
       }
       // if we're resizing the right side of the clip, we need to change the
       // duration of the clip
@@ -108,22 +96,24 @@
         if (!e.shiftKey && dist < threshold) {
           duration = $time - initial.offset;
         }
-        clip.media.duration = duration;
+        clip.media.duration = Math.max(minDuration, duration);
       }
+      $videoClips = [...$videoClips];
       return;
     }
 
     // we're otherwise working with an audio or video clip. these have defined
     // durations which are static, and their bounds are defined by start and end
     // properties.
+    const minDuration = Math.min(1 / 60, initial.duration - initial.start - initial.end);
     let snap: [number, number];
     if (resizeMode === "left") {
       start = Math.min(
-        Math.max(0, initial.start + dt),
-        clip.media.duration - clip.end
+        Math.max(0, initial.start - initial.offset, initial.start + dt),
+        initial.duration - initial.end - minDuration
       );
 
-      offset = Math.max(initial.offset - initial.start, initial.offset + dt);
+      offset = initial.offset + start - initial.start;
 
       if (e.shiftKey) snap = [offset, start];
       else snap = snapOnResize("left", offset, start);
@@ -133,7 +123,7 @@
     } else if (resizeMode === "right") {
       end = Math.min(
         Math.max(0, initial.end - dt),
-        clip.media.duration - clip.start
+        initial.duration - initial.start - minDuration
       );
 
       if (e.shiftKey) snap = [initial.offset, end];
@@ -155,10 +145,10 @@
    * @param offset - The offset of the clip.
    */
   const snapOnMove = (offset: number) => {
-    const threshold = 0.1 - 0.01 * $scale;
+    const threshold = snapThreshold;
 
     if (Math.abs(offset - $time) < threshold) return $time;
-    if (Math.abs(offset + getClipDuration(clip) - $time) < threshold)
+    if ($time >= getClipDuration(clip) && Math.abs(offset + getClipDuration(clip) - $time) < threshold)
       return $time - getClipDuration(clip);
 
     const clips = clip.media.type === "audio" ? $audioClips : $videoClips;
@@ -189,7 +179,7 @@
     if (!valid.length) return offset;
 
     let nearest = valid.reduce((prev, curr) =>
-      prev.front < prev.front || prev.back < curr.back ? prev : curr
+      Math.min(prev.front, prev.back) <= Math.min(curr.front, curr.back) ? prev : curr
     );
 
     if (nearest.front < nearest.back)
@@ -202,19 +192,16 @@
     offset: number,
     edge: number
   ): [number, number] => {
-    const threshold = 0.1 - 0.01 * $scale;
     const { start, end, duration } = initial;
-    const dur = clip.media.duration - edge - (mode === "left" ? end : start);
-
-    if (mode === "left" && Math.abs(offset - $time) < threshold) {
-      console.log("snap left", offset, start + $time - initial.offset);
-      return [$time, start + $time - initial.offset];
-    } else if (Math.abs(offset + dur - $time) < threshold) {
-      console.log("snap right", offset, end + $time - initial.offset);
-      return [offset, offset + (duration - start - end) - $time];
+    const minDuration = Math.min(1 / 60, duration - start - end);
+    if (mode === "left" && Math.abs(offset - $time) < snapThreshold) {
+      const nextStart = start + $time - initial.offset;
+      if (nextStart >= 0 && nextStart <= duration - end - minDuration) return [$time, nextStart];
     }
-
-    console.log("no snap", offset, edge);
+    if (mode === "right" && Math.abs(offset + duration - start - edge - $time) < snapThreshold) {
+      const nextEnd = offset + duration - start - $time;
+      if (nextEnd >= 0 && nextEnd <= duration - start - minDuration) return [offset, nextEnd];
+    }
     return [offset, edge];
   };
 
@@ -240,35 +227,6 @@
     }).length;
   })();
 
-  /**
-   * An event dispatcher responsible for emitting events related to when a clip
-   * is moved.
-   */
-  const dispatcher = createEventDispatcher<{
-    clipMove: {
-      uuid: string;
-      type: App.MediaType;
-    };
-  }>();
-
-  /**
-   * Dispatches a "clipMove" event whenever the clip is moved.
-   */
-  $: clip.offset,
-    (() => {
-      /**
-       * FIXME: we need to diff against a non-reactive "lastOffset" variable
-       * because the clip object reacts to other changes around the application,
-       * and svelte doesn't have perfect fine-grained reactivity yet. this seems
-       * fixable with svelte 5 runes.
-       */
-      if (clip.offset === lastOffset) return;
-      lastOffset = clip.offset;
-      dispatcher("clipMove", {
-        uuid: clip.uuid,
-        type: clip.media.type,
-      });
-    })();
 
   const setInitialValues = (x: number) => {
     initial.start = clip.start;
@@ -317,45 +275,62 @@
   };
 </script>
 
-<svelte:window
-  on:mousemove={(e) => {
-    if (canMoveClip) moveClip(e);
-    if (resizeMode) resizeClip(e);
-  }}
-  on:mouseup={() => {
-    canMoveClip = false;
-    resizeMode = null;
-  }}
-/>
 
 <button
-  class="absolute h-9 border border-zinc-800 rounded-md bg-zinc-300 min-w-2 shadow-md dark:bg-zinc-800"
+  class="timeline-clip absolute h-6 min-w-2 touch-none rounded-sm border"
+  class:audio-clip={clip.type === "audio"}
+  aria-pressed={selectedUUID === clip.uuid}
+  title={clip.media.title}
   class:cursor-text={$pointerMode === "slice"}
-  class:bg-zinc-400={selectedUUID === clip.uuid}
-  class:dark:bg-zinc-900={selectedUUID === clip.uuid}
-  class:shadow-lg={selectedUUID === clip.uuid}
   class:rounded-bl-none={coverCount > 0}
   style:transform
   style:width
+  style:--trim-handle-width="{CLIP_TRIM_HANDLE_WIDTH}px"
   style:z-index={clip.timelineZ}
   bind:this={clipEl}
-  on:mousedown|stopPropagation={(e) => {
-    if ($pointerMode === "slice") {
-      slice((e.clientX - timelineOffset + $scroll) / $scaleFactor);
+  on:pointerdown|stopPropagation={(e) => {
+    if (!e.isPrimary || e.button !== 0 || activePointer !== null) return;
+    const { left, right, top, bottom } = clipEl.getBoundingClientRect();
+    // Native buttons can receive the press instead of their decorative handles.
+    const edge = e.clientY >= top && e.clientY <= bottom ? getClipTrimEdge(e.clientX, left, right) : null;
+    if (!edge && $pointerMode === "slice") {
+      slice((e.clientX - getTimelineLeft() + $scroll) / $scaleFactor);
       $pointerMode = "select";
       return;
     }
-    canMoveClip = true;
+    clipEl.setPointerCapture(e.pointerId);
+    activePointer = e.pointerId;
+    dragStartX = e.clientX;
+    dragging = false;
+    $selected = [clip.uuid, clip.media.type];
+    if (edge) {
+      resizeMode = edge;
+      setInitialValues(e.clientX);
+      return;
+    }
     if (clip.media.type === "audio")
       clip.timelineZ =
         $audioClips.reduce((acc, clip) => Math.max(acc, clip.timelineZ), 0) + 1;
     else
       clip.timelineZ =
         $videoClips.reduce((acc, clip) => Math.max(acc, clip.timelineZ), 0) + 1;
-    moveOffset = e.clientX - clipEl.getBoundingClientRect().left;
+    moveOffset = e.clientX - left;
+  }}
+  on:pointermove={(e) => {
+    if (e.pointerId !== activePointer) return;
+    if (resizeMode) resizeClip(e);
+    else if (dragging || Math.abs(e.clientX - dragStartX) >= 3) {
+      dragging = true;
+      moveClip(e);
+    }
+  }}
+  on:lostpointercapture={(e) => {
+    if (e.pointerId !== activePointer) return;
+    activePointer = null;
+    resizeMode = null;
   }}
   on:dblclick|stopPropagation={() => {
-    if (settingsOpen) return;
+    $paused = true;
     $time = clip.offset;
   }}
   on:click|stopPropagation={() => {
@@ -370,35 +345,32 @@
   }}
   on:click
 >
-  <button
-    class="w-[6px] absolute h-full border-none rounded-l-md cursor-ew-resize bg-zinc-400 dark:bg-zinc-900 left-0 top-0 flex items-center justify-center"
-    class:bg-zinc-500={selectedUUID === clip.uuid}
-    class:dark:bg-zinc-950={selectedUUID === clip.uuid}
-    class:rounded-bl-none={coverCount > 0}
-    on:mousedown|capture|stopPropagation={(e) => {
-      resizeMode = "left";
-      setInitialValues(e.clientX);
-    }}
-  >
-    <div class="h-3/5 w-[1px] bg-zinc-300 dark:bg-zinc-800" />
-  </button>
-  <main class="w-full overflow-hidden select-none">
-    <p>{clip.media.title}</p>
-  </main>
-  <button
-    class="w-[6px] absolute h-full border-none rounded-r-md cursor-ew-resize bg-zinc-400 dark:bg-zinc-900 right-0 top-0 flex items-center justify-center"
-    class:bg-zinc-500={selectedUUID === clip.uuid}
-    class:dark:bg-zinc-950={selectedUUID === clip.uuid}
-    on:mousedown|capture|stopPropagation={(e) => {
-      resizeMode = "right";
-      setInitialValues(e.clientX);
-    }}><div class="h-3/5 w-[1px] bg-zinc-300 dark:bg-zinc-800" /></button
-  >
+  <span aria-hidden="true" class="absolute left-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]" class:rounded-bl-none={coverCount > 0}></span>
+  <span class="pointer-events-none absolute inset-y-0 inset-x-[min(var(--trim-handle-width),25%)] flex items-center overflow-hidden">
+    <span class="w-full select-none truncate px-0.5 text-[11px] font-medium">{clip.media.title}</span>
+  </span>
+  <span aria-hidden="true" class="absolute right-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]"></span>
   {#if coverCount > 0}
     <div
       style:height="{coverCount * 0.5}rem"
-      class="absolute top-full left-0 w-4 bg-zinc-300 rounded-b-md dark:bg-zinc-800"
-      class:bg-gray-400={selectedUUID === clip.uuid}
+      class="absolute left-0 top-full w-4 max-w-full bg-[var(--clip-edge)]"
     />
   {/if}
 </button>
+
+<style>
+  .timeline-clip {
+    --clip-color: var(--video);
+    --clip-edge: color-mix(in srgb, var(--clip-color) 34%, var(--surface));
+    color: var(--ink);
+    border-color: var(--clip-edge);
+    background: color-mix(in srgb, var(--clip-color) 13%, var(--surface));
+  }
+
+  .audio-clip { --clip-color: var(--audio); }
+
+  .timeline-clip[aria-pressed="true"] {
+    border-color: var(--clip-color);
+    background: color-mix(in srgb, var(--clip-color) 23%, var(--surface));
+  }
+</style>

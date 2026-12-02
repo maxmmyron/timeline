@@ -63,6 +63,7 @@ declare global {
 			 */
 			end: number;
 			timelineZ: number;
+			effects?: import("$lib/effects").ClipEffect[];
 			filterGraph: App.FilterGraph;
 			/**
 			 * The node used to render the clip

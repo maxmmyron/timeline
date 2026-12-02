@@ -146,7 +146,7 @@
   }}
 />
 
-<section class="p-1 border border-zinc-800 my-2 rounded-lg">
+<section class="my-2 border border-[var(--line)] p-1">
   <main class="grid grid-cols-[2.75rem,1fr,1fr] gap-1">
     <!-- Duration & Automation -->
     <div
@@ -169,7 +169,7 @@
 
     <!-- Graph Editor -->
     <div
-      class="row-start-2 col-start-2 col-span-2 p-1 rounded-md bg-zinc-100 dark:bg-zinc-925"
+      class="row-start-2 col-start-2 col-span-2 p-1 bg-[var(--inset)]"
     >
       <div class="relative h-20 w-full">
         <!-- Visual spacers -->
@@ -178,7 +178,7 @@
         >
           {#each { length: 5 } as _}
             <div
-              class="h-full w-[1px] bg-gradient-to-t from-zinc-200 dark:from-zinc-900 to-transparent"
+              class="h-full w-[1px] bg-gradient-to-t from-[var(--line)] to-transparent"
             />
           {/each}
         </div>
@@ -242,8 +242,8 @@
             >
               <div
                 class="rounded-full w-1 h-1 {selectedIdx === i
-                  ? 'bg-blue-300 dark:bg-blue-600'
-                  : 'bg-zinc-600 dark:bg-zinc-500'}"
+                  ? 'bg-[var(--accent)]'
+                  : 'bg-[var(--muted)]'}"
               />
             </button>
           {/each}

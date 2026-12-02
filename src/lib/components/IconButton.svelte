@@ -10,17 +10,20 @@
   export let showOutline: boolean = true;
 
   export let color: string = "currentColor";
+
+  let className: string | undefined;
+  let restProps: Record<string, unknown>;
+  $: ({ class: className, ...restProps } = $$restProps);
 </script>
 
 <button
   on:click
-  class="w-7 h-7 p-1 flex items-center justify-center text-zinc-700 dark:text-zinc-400 {toggled
-    ? 'text-zinc-800 dark:text-zinc-300 bg-zinc-300 dark:bg-zinc-800'
-    : ''} {showOutline
-    ? 'border border-zinc-300 dark:border-zinc-800'
-    : ''} rounded-md hover:scale-105 active:scale-95 transition-all hover:bg-zinc-300 dark:hover:bg-zinc-800 cursor-default"
+  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm p-1 text-[var(--muted)] transition-colors hover:bg-[var(--inset)] hover:text-[var(--ink)] aria-pressed:border-[var(--line-strong)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent)] {showOutline ? 'border border-[var(--line)]' : ''} {className ?? ''}"
+  type="button"
+  title={alt}
   aria-label={alt}
-  {...$$restProps}
+  aria-pressed={toggles || toggled ? toggled : undefined}
+  {...restProps}
   on:click={() => {
     if (toggles) toggled = !toggled;
   }}

@@ -1,87 +1,92 @@
 <script lang="ts">
-  import { scale, videoClips, time, paused, pointerMode } from "$lib/stores";
-  import { updateScrubberAndScroll } from "$lib/utils";
+  import { audioClips, paused, pointerMode, scale, time, videoClips } from "$lib/stores";
+  import { getTimelineEnd, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
   import IconButton from "../IconButton.svelte";
   import Runtime from "../Runtime.svelte";
 
-  const decrease = () => {
-    $scale = Math.max(0.02, $scale - 0.25);
-  };
+  $: projectEnd = getTimelineEnd([...$videoClips, ...$audioClips]);
+  $: if (!$paused && projectEnd > 0 && $time >= projectEnd) seekTo(projectEnd);
 
-  const increase = () => {
-    $scale = Math.min(5, $scale + 0.25);
-  };
+  const decrease = () => zoomTimeline($scale / 1.5);
+  const increase = () => zoomTimeline($scale * 1.5);
+
+  function seekTo(value: number) {
+    $paused = true;
+    updateScrubberAndScroll(value);
+  }
+
+  function togglePlayback() {
+    if ($paused && !projectEnd) return;
+    if ($paused && $time >= projectEnd) updateScrubberAndScroll(0);
+    $paused = !$paused;
+  }
 </script>
 
 <svelte:window
   on:keydown={(e) => {
-    // ctrl shift + or -: zoom in or out
-    if (e.ctrlKey && e.altKey && e.key === "=") {
-      e.preventDefault();
-      increase();
-    } else if (e.ctrlKey && e.altKey && e.key === "-") {
-      e.preventDefault();
-      decrease();
-    } else if (e.ctrlKey && e.altKey && e.key === "0") {
-      e.preventDefault();
-      $scale = 1;
-    }
+    if (e.defaultPrevented || e.isComposing) return;
+    const target = e.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, button, a, [role="grid"], [aria-label="Timeline horizontal scroll"]'))) return;
+
+    if (e.ctrlKey && e.altKey) {
+      if (e.key === "=") increase();
+      else if (e.key === "-") decrease();
+      else if (e.key === "0") zoomTimeline(1);
+      else return;
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const step = e.shiftKey ? 0.5 : 1 / 60;
+      if (e.code === "Space") {
+        if (!e.repeat) togglePlayback();
+      } else if (e.key === "ArrowLeft") seekTo(Math.max(0, $time - step));
+      else if (e.key === "ArrowRight") seekTo($time + step);
+      else if (e.key === "Home") seekTo(0);
+      else if (e.key === "End") seekTo(projectEnd);
+      else return;
+    } else return;
+    e.preventDefault();
   }}
 />
 
 <div
-  class="rounded-sm bg-zinc-925 p-2 flex items-center justify-between h-12 text-zinc-400 rounded-br-none rounded-bl-none border-b-0"
+  class="editor-bar flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 text-[var(--muted)]"
 >
-  <div class="flex gap-2">
+  <h2 class="editor-label flex items-center gap-2 pr-1"><span class="text-[var(--accent)]" aria-hidden="true">04</span> Timeline</h2>
+  <div class="flex gap-0.5 border-l border-[var(--line)] pl-2">
     <IconButton
       name="Pointer"
-      alt="Click"
+      alt="Select clips"
       toggled={$pointerMode === "select"}
       on:click={() => ($pointerMode = "select")}
     />
     <IconButton
       name="SplitClip"
-      alt="Select"
+      alt="Split clip"
       toggled={$pointerMode === "slice"}
       on:click={() => ($pointerMode = "slice")}
     />
   </div>
-  <div class="flex gap-1">
+  <div class="flex items-center gap-1 border-l border-[var(--line)] pl-2">
     <IconButton name="ZoomOut" alt="Zoom Out" on:click={decrease} />
-    <input type="range" min="0.02" max="5" step="0.001" bind:value={$scale} />
+    <input class="w-12 sm:w-20" aria-label="Timeline zoom" aria-valuetext={`${Math.round($scale * 100)}%`} type="range" min={Math.log(0.02)} max={Math.log(5)} step="any" value={Math.log($scale)} on:input={(event) => zoomTimeline(Math.exp(event.currentTarget.valueAsNumber))} />
     <IconButton name="ZoomIn" alt="Zoom In" on:click={increase} />
+    <span class="hidden w-9 text-right text-[11px] tabular-nums sm:inline">{Math.round($scale * 100)}%</span>
   </div>
-  <div class="flex items-center gap-3">
+  <div class="ml-auto flex items-center gap-0.5">
     <IconButton
       name="BeginningSkip"
       alt="Skip to start"
-      on:click={() => {
-        $paused = true;
-        updateScrubberAndScroll(0);
-      }}
+      on:click={() => seekTo(0)}
     />
     <IconButton
       name={$paused ? "Play" : "Pause"}
-      alt="Play/Pause"
-      on:click={() => ($paused = !$paused)}
+      alt={$paused ? "Play" : "Pause"}
+      on:click={togglePlayback}
     />
     <IconButton
       name="EndSkip"
       alt="Skip to end"
-      on:click={() => {
-        $paused = true;
-        updateScrubberAndScroll(
-          $videoClips.reduce(
-            (acc, clip) =>
-              Math.max(
-                acc,
-                clip.offset + (clip.media.duration - clip.start - clip.end)
-              ),
-            0
-          )
-        );
-      }}
+      on:click={() => seekTo(projectEnd)}
     />
   </div>
-  <Runtime time={$time} />
+  <span class="border border-[var(--line)] bg-[var(--inset)] px-1.5 py-0.5 text-[var(--accent)]"><Runtime time={$time} /></span>
 </div>

@@ -1,0 +1,69 @@
+import { createPlaybackSync, getClipSourceTime } from "$lib/playback";
+import { createClip } from "$lib/utils";
+import { describe, expect, it, vi } from "vitest";
+
+function mockMedia(kind: "audio" | "video", initialTime = 0) {
+  const element = document.createElement(kind);
+  let paused = true;
+  let readyState = 1;
+  Object.defineProperties(element, {
+    paused: { get: () => paused },
+    readyState: { get: () => readyState },
+  });
+  element.currentTime = initialTime;
+  vi.spyOn(element, "play").mockImplementation(async () => { paused = false; });
+  vi.spyOn(element, "pause").mockImplementation(() => { paused = true; });
+  return { element, setReadyState: (state: number) => { readyState = state; } };
+}
+
+const src = "blob:media";
+const audioClip = () => createClip<"audio">({ type: "audio", duration: 10, uuid: "audio", title: "Audio", audioSrc: src }, { offset: 5, start: 2, end: 1 });
+const videoClip = () => createClip<"video">({ type: "video", duration: 10, uuid: "video", title: "Video", audioSrc: src, videoSrc: src, dimensions: [640, 480] }, { offset: 5, start: 2, end: 1 });
+
+for (const [kind, newClip] of [["audio", audioClip], ["video", videoClip]] as const) {
+  describe(`${kind} preview playback`, () => {
+    it("maps the playhead to the trimmed source interval", () => {
+      const clip = newClip();
+      expect(getClipSourceTime(clip, 4)).toBeNull();
+      expect(getClipSourceTime(clip, 5)).toBe(2);
+      expect(getClipSourceTime(clip, 8)).toBe(5);
+      expect(getClipSourceTime(clip, 12)).toBeNull();
+    });
+
+    it("resyncs trim changes without seeking on every playback update", () => {
+      const clip = newClip();
+      const { element } = mockMedia(kind);
+      const sync = createPlaybackSync();
+      const update = (time: number) => sync(element, src, clip, getClipSourceTime(clip, time), false);
+      update(7);
+      expect(element.currentTime).toBe(4);
+      expect(element.play).toHaveBeenCalledTimes(1);
+      update(8);
+      expect(element.currentTime).toBe(4);
+      clip.start = 3;
+      update(8);
+      expect(element.currentTime).toBe(6);
+      clip.end = 3;
+      update(8.5);
+      expect(element.currentTime).toBe(6.5);
+      update(9);
+      expect(element.pause).toHaveBeenCalledTimes(1);
+    });
+
+    it("seeks a remounted preview element when metadata becomes available", () => {
+      const clip = newClip();
+      const { element, setReadyState } = mockMedia(kind);
+      const sync = createPlaybackSync();
+      setReadyState(0);
+      const sourceTime = getClipSourceTime(clip, 8);
+      sync(element, src, clip, sourceTime, true);
+      expect(element.currentTime).toBe(0);
+      setReadyState(1);
+      sync(element, src, clip, sourceTime, true, true);
+      expect(element.currentTime).toBe(5);
+      expect(element.play).not.toHaveBeenCalled();
+      sync(element, src, clip, sourceTime, false);
+      expect(element.play).toHaveBeenCalledTimes(1);
+    });
+  });
+}

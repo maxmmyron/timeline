@@ -1,122 +1,133 @@
 <script lang="ts">
-  import { audioClips, videoClips, uploaded } from "$lib/stores";
+  import { audioClips, videoClips, selected, uploaded } from "$lib/stores";
   import { createClip } from "$lib/utils";
-  import { createMediaFromFile } from "$lib/loader";
-  import IconButton from "../IconButton.svelte";
+  import { createMediaFromFile, releaseMedia } from "$lib/loader";
+  import { tick } from "svelte";
+  import Icon from "../Icon.svelte";
 
-  const upload = async (fileList: FileList) => {
-    for (const file of fileList) {
-      $uploaded = [...$uploaded, createMediaFromFile(file)];
-    }
-  };
+  let uploadInput: HTMLInputElement;
+  let dragDepth = 0;
+  let announcement = "";
 
-  const addClip = async (media: App.Media) => {
-    // TODO: fixme
+  const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
+
+  function upload(files: FileList) {
+    const entries = Array.from(files, createMediaFromFile);
+    if (!entries.length) return;
+    // The row handles the error once it renders; a fast rejection can arrive first.
+    for (const entry of entries) void entry.media.catch(() => {});
+    $uploaded = [...$uploaded, ...entries];
+  }
+
+  function addClip(media: App.Media) {
     if (media.type === "video") {
-      const audioClip = createClip<"audio">({
-        ...media,
-        type: "audio",
-      });
-      const videoClip = createClip<"video">(media);
-
-      $audioClips = [...$audioClips, audioClip];
-      $videoClips = [...$videoClips, videoClip];
-
-      return;
-    }
-
-    if (media.type === "audio") {
-      $audioClips = [...$audioClips, createClip<"audio">(media)];
+      const video = createClip<"video">(media);
+      const audio = createClip<"audio">({ ...media, type: "audio" }, { offset: video.offset });
+      $videoClips = [...$videoClips, video];
+      $audioClips = [...$audioClips, audio];
+      $selected = [video.uuid, video.type];
+    } else if (media.type === "audio") {
+      const clip = createClip<"audio">(media);
+      $audioClips = [...$audioClips, clip];
+      $selected = [clip.uuid, clip.type];
     } else {
-      $videoClips = [...$videoClips, createClip<"video" | "image">(media)];
+      // Image trims change the clip's duration, not the source or sibling clips.
+      const clip = createClip<"image">({ ...media });
+      $videoClips = [...$videoClips, clip];
+      $selected = [clip.uuid, clip.type];
     }
-  };
+    announcement = `Added ${media.title} at the playhead.`;
+  }
 
-  export let removeMedia = (uuid: string) => {
-    // TODO: add confirmation dialog
-    if ($videoClips.find((c) => c.media.uuid === uuid))
-      $videoClips = $videoClips.filter((c) => c.media.uuid !== uuid);
-    else if ($audioClips.find((c) => c.media.uuid === uuid))
-      $audioClips = $audioClips.filter((c) => c.media.uuid !== uuid);
+  async function removeMedia(entry: (typeof $uploaded)[number]) {
+    const usedBy = [...$videoClips, ...$audioClips].filter((clip) => clip.media.uuid === entry.uuid);
+    if (usedBy.length && !window.confirm(`Remove ${entry.title} and its ${usedBy.length} timeline ${usedBy.length === 1 ? "clip" : "clips"}?`)) return;
 
-    $uploaded = $uploaded.filter((m) => m.uuid !== uuid);
-  };
+    if (usedBy.some((clip) => clip.uuid === $selected?.[0])) $selected = null;
+    $videoClips = $videoClips.filter((clip) => clip.media.uuid !== entry.uuid);
+    $audioClips = $audioClips.filter((clip) => clip.media.uuid !== entry.uuid);
+    $uploaded = $uploaded.filter((item) => item.uuid !== entry.uuid);
+    announcement = `Removed ${entry.title}.`;
+    await tick();
+    await entry.media.then(releaseMedia, () => {});
+  }
 </script>
 
-<div class="flex flex-col gap-2 p-2 h-full overflow-hidden">
-  <label for="upload">
-    <!-- TODO: fix exact import types -->
-    <input
-      id="upload"
-      class="hidden"
-      type="file"
-      accept="video/*,audio/*,image/*"
-      multiple
-      on:change={(e) => e.currentTarget.files && upload(e.currentTarget.files)}
-    />
-    <IconButton
-      name="Import"
-      alt="Upload to Media Pool"
-      showOutline
-      class="w-6 h-6 pointer-events-none"
-      icon="import"
-    />
-  </label>
-  <hr />
-  <div class="h-full flex-grow flex flex-col gap-1 overflow-hidden">
-    {#if $uploaded.length === 0}
-      <p>No media uploaded</p>
+<!-- svelte-ignore a11y-no-static-element-interactions -->
+<div
+  class="flex h-full flex-col gap-1.5 border border-transparent p-2"
+  class:drop-active={dragDepth > 0}
+  on:dragenter={(event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth++;
+  }}
+  on:dragover={(event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  }}
+  on:dragleave={() => (dragDepth = Math.max(0, dragDepth - 1))}
+  on:drop={(event) => {
+    dragDepth = 0;
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    upload(event.dataTransfer.files);
+  }}
+>
+  <input
+    bind:this={uploadInput}
+    class="hidden"
+    type="file"
+    accept="video/*,audio/*,image/*"
+    multiple
+    on:change={(event) => {
+      const input = event.currentTarget;
+      if (input.files) upload(input.files);
+      input.value = "";
+    }}
+  />
+  <div class="flex items-center justify-between gap-2">
+    <button type="button" class="editor-control flex items-center gap-1.5 px-2 py-1 font-medium" on:click={() => uploadInput.click()}>
+      <span class="h-4 w-4" aria-hidden="true"><Icon name="Import" color="currentColor" /></span>
+      Import media
+    </button>
+    {#if $uploaded.length}
+      <span class="text-xs text-[var(--muted)]">{$uploaded.length} {$uploaded.length === 1 ? "file" : "files"}</span>
     {/if}
-    <div
-      class="flex-grow flex flex-col gap-1 h-full overflow-scroll [scrollbar-width:thin]"
-    >
-      {#each $uploaded as { uuid, title, media } (uuid)}
-        <article
-          class="p-2 rounded-md border dark:bg-zinc-900 border-zinc-300 dark:border-zinc-800 flex gap-2 items-center justify-between"
-        >
-          <header class="flex flex-col gap-2 min-w-0">
-            <p class="text-ellipsis overflow-hidden whitespace-nowrap">
-              {title}
-            </p>
-            {#await media}
-              <p>Loading...</p>
+  </div>
+  <span class="sr-only" role="status">{announcement}</span>
+
+  {#if !$uploaded.length}
+    <div class="editor-empty !mx-0">
+          <p class="editor-label mb-1">Drop media here</p>
+          <p>Video, audio, or images</p>
+        </div>
+  {:else}
+    <ul class="flex min-h-0 flex-1 flex-col divide-y divide-[var(--line)] overflow-auto border-y border-[var(--line)] [scrollbar-width:thin]">
+      {#each $uploaded as entry (entry.uuid)}
+        <li class="flex shrink-0 items-start justify-between gap-2 bg-[var(--inset)] px-2 py-1.5">
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-medium" title={entry.title}>{entry.title}</p>
+            {#await entry.media}
+              <p role="status" class="text-xs text-[var(--muted)]">Reading file…</p>
             {:then media}
-              <p>
-                {#if media.type !== "image"}
-                  <span>
-                    <!-- FIXME: type-error here despite removing image type -->
-                    {media.duration.toPrecision(3)}s -
-                  </span>
-                {/if}
-                {media.type}
-              </p>
-            {/await}
-          </header>
-          <div class="flex flex-col gap-2">
-            {#await media then media}
-              <button
-                on:click={() => addClip(media)}
-                class="bg-zinc-800 p-1 w-5 h-5 rounded-md shadow-md flex items-center justify-center border border-zinc-700"
-              >
-                +
-              </button>
-              <button
-                on:click={() => removeMedia(uuid)}
-                class="bg-zinc-800 p-1 w-5 h-5 rounded-md shadow-md flex items-center justify-center border border-zinc-700"
-              >
-                ×
-              </button>
-            {:catch}
-              <button
-                on:click={() => removeMedia(uuid)}
-                class="bg-zinc-800 p-1 w-5 h-5 rounded-md shadow-md flex items-center justify-center border border-zinc-700"
-              >
-                ×
-              </button>
+              <p class="text-xs capitalize text-[var(--muted)]">{media.type}{media.type !== "image" ? ` · ${Number(media.duration.toFixed(2))} s` : ""}</p>
+              <button type="button" class="editor-control mt-1.5 px-2 py-0.5 text-xs" on:click={() => addClip(media)}>Add at playhead</button>
+            {:catch error}
+              <p role="status" class="text-xs text-[var(--danger)]">{error instanceof Error ? error.message : "Could not import this file."}</p>
             {/await}
           </div>
-        </article>
+          <button type="button" class="editor-control h-6 w-6 shrink-0" aria-label={`Remove ${entry.title}`} on:click={() => removeMedia(entry)}>×</button>
+        </li>
       {/each}
-    </div>
-  </div>
+    </ul>
+  {/if}
 </div>
+
+<style>
+  .drop-active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+</style>

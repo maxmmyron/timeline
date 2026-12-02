@@ -62,14 +62,16 @@
   }
 </script>
 
-<div class="rounded-sm p-2 flex justify-center gap-0.5 bg-zinc-925">
-  <div class="w-3 rounded-sm bg-zinc-950 shadow-sm overflow-clip">
+<div class="editor-frame flex flex-col overflow-hidden">
+  <div class="editor-bar editor-label grid place-items-center">Level</div>
+  <div class="flex min-h-0 flex-1 justify-center gap-0.5 p-1.5">
+  <div class="meter-channel">
     <div
       class="w-full h-full bg-gradient-to-b from-red-500 via-yellow-300 to-green-400 clip"
       style="--loudness: {lChannelLoudness / 256};"
     ></div>
   </div>
-  <div class="w-3 rounded-sm bg-zinc-950 shadow-sm overflow-clip">
+  <div class="meter-channel">
     <div
       class="w-full h-full bg-gradient-to-b from-red-500 via-yellow-300 to-green-400 clip"
       style="--loudness: {rChannelLoudness / 256};"
@@ -77,14 +79,23 @@
   </div>
   <input
     type="range"
+    aria-label="Playback volume"
     min="0"
     max="1"
     step="0.001"
     bind:value={$volumeMultiplier}
   />
+  </div>
 </div>
 
 <style>
+  .meter-channel {
+    width: 0.65rem;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: repeating-linear-gradient(to top, var(--inset) 0 4px, var(--line) 4px 5px);
+  }
+
   .clip {
     clip-path: inset(calc((1 - var(--loudness)) * 100%) 0 0 0);
   }
@@ -92,6 +103,6 @@
   input {
     writing-mode: vertical-lr;
     direction: rtl;
-    appearance: slider-vertical;
+    width: 1rem;
   }
 </style>

@@ -15,17 +15,7 @@ export const scale = writable(1);
  */
 export const scaleFactor = derived(scale, $scale => 100 * $scale);
 
-/**
- * The width of a single tick on the timeline.
- * This is clamped to 100px at minimum, if the scaling factor is under 100.
- */
-export const tickWidth = derived(scaleFactor, $scaleFactor => $scaleFactor < 100 ? 100 : $scaleFactor);
-
-/**
- * The number of seconds a single tick represents.
- * This is clamped to 1 second at minimum, if the scale is under 1.
- */
-export const secondsPerTick = derived(scale, $scale => $scale < 1 ? (1 / $scale) : 1);
+export const timelineWidth = writable(0);
 
 export const time = writable(0);
 
@@ -64,9 +54,6 @@ export const exportPercentage = writable(0);
 
 export const aCtx: Writable<AudioContext | null> = writable(null);
 
-export const iRefs: Writable<Record<string, HTMLImageElement>> = writable({});
-export const vRefs: Writable<Record<string, HTMLVideoElement>> = writable({});
-export const aRefs: Writable<Record<string, HTMLAudioElement>> = writable({});
 
 export const pointerMode: Writable<"select" | "slice"> = writable("select");
 

@@ -4,7 +4,7 @@
 
 import { get, writable } from "svelte/store";
 import { v4 as uuidv4 } from "uuid";
-import { audioClips, paused, scaleFactor, scroll, time, videoClips } from "./stores";
+import { audioClips, paused, scale, scaleFactor, scroll, time, timelineWidth, videoClips } from "./stores";
 
 /**
  * Gets the current clips at the given time. This returns a comma-
@@ -23,7 +23,7 @@ export const getCurrentClips = (clips: App.Clip[], time:number): string | null =
   let valid: App.Clip[] = [];
   for (const clip of clips) {
     const clipDuration = clip.media.duration - clip.start - clip.end;
-    if (clip.offset < time && clip.offset + clipDuration > time)
+    if (clip.offset <= time && clip.offset + clipDuration > time)
       valid.push(clip);
   }
   if (valid.length === 0) return null;
@@ -151,17 +151,46 @@ export const cyrb53 = (str: string, seed = 0) => {
   return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 };
 
-/**
- * Moves the scrubber to the specified time, and updates the scroll position
- * if necessary.
- */
-export const updateScrubberAndScroll = (t:  number) => {
-  time.set(t);
+export const CLIP_TRIM_HANDLE_WIDTH = 8;
 
-  const tlScroll = get(scroll);
-  if(get(time) * get(scaleFactor) < tlScroll || get(time) * get(scaleFactor) > tlScroll + window.innerWidth) {
-    scroll.set(Math.max(0, t * get(scaleFactor) - window.innerWidth / 2));
+export const getClipTrimEdge = (clientX: number, left: number, right: number): "left" | "right" | null => {
+  if (right <= left || clientX < left || clientX > right) return null;
+  const hitWidth = Math.min(CLIP_TRIM_HANDLE_WIDTH, (right - left) / 4);
+  if (clientX - left <= hitWidth) return "left";
+  if (right - clientX <= hitWidth) return "right";
+  return null;
+};
+
+export const getTimelineEnd = (clips: App.Clip[]) =>
+  clips.reduce((end, clip) => Math.max(end, getClipEndPos(clip)), 0);
+
+export const getRulerInterval = (pixelsPerSecond: number) => {
+  const minimumInterval = 88 / pixelsPerSecond;
+  const magnitude = 10 ** Math.floor(Math.log10(minimumInterval));
+  return ([1, 2, 5, 10].find(step => step * magnitude >= minimumInterval) ?? 10) * magnitude;
+};
+
+export const updateScrubberAndScroll = (t: number) => {
+  time.set(t);
+  const width = get(timelineWidth);
+  const left = get(scroll);
+  const x = t * get(scaleFactor);
+  if (width > 0 && (x < left || x >= left + width - 1)) {
+    scroll.set(Math.max(0, x - width / 2));
   }
+};
+
+export const zoomTimeline = (nextScale: number) => {
+  const currentScale = get(scale);
+  const clamped = Math.min(5, Math.max(0.02, nextScale));
+  if (clamped === currentScale) return;
+
+  const left = get(scroll);
+  const width = get(timelineWidth);
+  const playheadX = get(time) * get(scaleFactor) - left;
+  const anchor = playheadX >= 0 && playheadX < width ? playheadX : width / 2;
+  scale.set(clamped);
+  scroll.set(Math.max(0, (left + anchor) * (clamped / currentScale) - anchor));
 };
 
 export const createAutomation = <T = App.AutomationType>(type: T, duration: number, opts?: {

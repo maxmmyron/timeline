@@ -1,7 +1,65 @@
-import { videoClips } from "$lib/stores";
-import { createAutomation, createClip, getClipDuration, getClipEndPos, getCurrentClips, getLastTimelineClip, lerpAutomation } from "$lib/utils";
+import { scale, scroll, time, timelineWidth, videoClips } from "$lib/stores";
+import { createAutomation, createClip, getClipDuration, getClipEndPos, getClipTrimEdge, getCurrentClips, getLastTimelineClip, getRulerInterval, getTimelineEnd, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
 import { get } from "svelte/store";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+describe("clip trim hit testing", () => {
+  it("recognizes both handles using the clip's viewport position", () => {
+    expect(getClipTrimEdge(104, 100, 200)).toBe("left");
+    expect(getClipTrimEdge(196, 100, 200)).toBe("right");
+    expect(getClipTrimEdge(150, 100, 200)).toBeNull();
+    expect(getClipTrimEdge(99, 100, 200)).toBeNull();
+  });
+
+  it("leaves room to move a short clip between its handles", () => {
+    expect(getClipTrimEdge(101, 100, 108)).toBe("left");
+    expect(getClipTrimEdge(107, 100, 108)).toBe("right");
+    expect(getClipTrimEdge(104, 100, 108)).toBeNull();
+  });
+});
+
+describe("timeline navigation", () => {
+  beforeEach(() => {
+    scale.set(1);
+    time.set(0);
+    scroll.set(0);
+    timelineWidth.set(400);
+  });
+
+  afterEach(() => {
+    scale.set(1);
+    time.set(0);
+    scroll.set(0);
+    timelineWidth.set(0);
+  });
+
+  it("includes the first frame and uses trimmed audio to find the project end", () => {
+    const clip = createClip({ type: "audio", duration: 10, title: "Audio", audioSrc: "", uuid: "" }, { offset: 0, start: 1, end: 2 });
+    expect(getCurrentClips([clip], 0)).toBe(clip.uuid);
+    expect(getTimelineEnd([clip])).toBe(7);
+    expect(getCurrentClips([clip], 7)).toBeNull();
+  });
+
+  it("uses readable ruler intervals at different zoom levels", () => {
+    expect([2, 40, 100, 500].map(getRulerInterval)).toEqual([50, 5, 1, 0.2]);
+  });
+
+  it("scrolls a seek target into the actual timeline viewport", () => {
+    updateScrubberAndScroll(10);
+    expect(get(time)).toBe(10);
+    expect(get(scroll)).toBe(800);
+    updateScrubberAndScroll(9);
+    expect(get(scroll)).toBe(800);
+  });
+
+  it("keeps the visible playhead in place while zooming", () => {
+    time.set(5);
+    scroll.set(350);
+    zoomTimeline(2);
+    expect(get(scale)).toBe(2);
+    expect(get(scroll)).toBe(850);
+  });
+});
 
 describe("getCurrentClips", () => {
   it("should return null if no clips are found", () => {

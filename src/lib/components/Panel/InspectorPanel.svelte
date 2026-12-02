@@ -65,45 +65,42 @@
     currentMatrixAutomation !== -1 || isVolumeAutomationVisible;
 </script>
 
-<main
-  class="row-start-1 {automationOpen
-    ? 'row-span-1'
-    : 'row-span-2'} overflow-scroll p-2"
->
+<div class="flex h-full min-h-0 flex-col">
+<main class="min-h-0 flex-1 overflow-auto p-2">
   <header
-    class="flex justify-between pb-4 mb-3 border-b border-zinc-300 dark:border-zinc-800 flex-wrap"
+    class="mb-3 border-b border-[var(--line)] pb-3"
   >
-    <h2 class="text-zinc-300 overflow-clip text-ellipsis text-xs uppercase">
+    <h2 class="truncate" title={clip.media.title}>
       {clip.media.title}
     </h2>
   </header>
 
-  <section class="pb-4 mb-3 border-b border-zinc-800 space-y-3">
-    <h3 class="text-zinc-400">Info</h3>
+  <section class="mb-3 space-y-2 border-b border-[var(--line)] pb-3">
+    <h3>Info</h3>
     <div class="grid grid-cols-3 gap-y-3">
-      <p class="text-zinc-500">length</p>
+      <p class="text-[var(--muted)]">Length</p>
       {#if clip.type !== "image"}
         <p class="col-span-2">{clip.media.duration.toPrecision(3)}s</p>
       {:else}
         <p class="col-span-2">N/A</p>
       {/if}
       {#if clip.type !== "audio"}
-        <p class="text-zinc-500">dimensions</p>
+        <p class="text-[var(--muted)]">Dimensions</p>
         <p class="col-span-2">
           {clip.media.dimensions[0]}px x {clip.media.dimensions[1]}px
         </p>
       {/if}
-      <p class="text-zinc-500">clip uuid</p>
-      <p class="col-span-2">{clip.uuid}</p>
+      <p class="text-[var(--muted)]">Clip ID</p>
+      <p class="col-span-2 truncate font-mono text-xs" title={clip.uuid}>{clip.uuid}</p>
     </div>
   </section>
 
   {#if matrix && (clip.type === "video" || clip.type === "image")}
-    <section class="pb-4 mb-3 border-b border-zinc-800 w-full space-y-3">
-      <h3 class="text-zinc-400">Transforms</h3>
+    <section class="mb-3 w-full space-y-3 border-b border-[var(--line)] pb-3">
+      <h3>Transforms</h3>
 
       <div class="grid grid-cols-5 gap-x-3 items-baseline">
-        <h3 class="text-zinc-500">position</h3>
+        <h3 class="text-[var(--muted)]">Position</h3>
         <div class="flex gap-3">
           <ScalarSetting
             supportsAutomation
@@ -171,7 +168,7 @@
       </div>
 
       <div class="grid grid-cols-5 gap-x-3 items-baseline">
-        <h3 class="text-zinc-500">scale</h3>
+        <h3 class="text-[var(--muted)]">Scale</h3>
         <div class="flex gap-3">
           <ScalarSetting
             supportsAutomation
@@ -239,12 +236,12 @@
     </section>
   {/if}
   {#if clip.type === "audio"}
-    <div class="pb-4 mb-3 border-b border-zinc-800 w-full space-y-3">
-      <h3 class="text-zinc-400">Audio</h3>
+    <div class="mb-3 w-full space-y-3 border-b border-[var(--line)] pb-3">
+      <h3>Audio</h3>
 
       {#if volume}
         <div class="grid grid-cols-5 gap-x-3 items-baseline">
-          <h3 class="text-zinc-500">Volume</h3>
+          <h3 class="text-[var(--muted)]">Volume</h3>
           <ScalarSetting
             supportsAutomation
             disabled={volume.curves.length > 0}
@@ -259,7 +256,7 @@
 
       {#if pan}
         <div class="grid grid-cols-5 gap-x-3 items-baseline">
-          <h3 class="text-zinc-500">Pan</h3>
+          <h3 class="text-[var(--muted)]">Pan</h3>
           <StaticRangeSetting
             class="col-span-3"
             bind:scalar={pan}
@@ -272,9 +269,9 @@
 </main>
 
 {#if automationOpen && matrix && volume}
-  <div class="row-start-2 border-t border-zinc-800 pt-2">
-    <div class="flex justify-between items-center gap-2">
-      <h3 class="text-zinc-400">
+  <div class="max-h-[60%] shrink-0 overflow-auto border-t border-[var(--line)] px-2 pt-2">
+    <div class="flex items-center justify-between gap-2">
+      <h3>
         Automation: {currentMatrixAutomation !== -1
           ? matrix[currentMatrixAutomation].type
           : "Volume"}
@@ -298,3 +295,4 @@
     {/if}
   </div>
 {/if}
+</div>

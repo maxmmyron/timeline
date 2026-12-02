@@ -50,11 +50,11 @@
     : 'flex gap-1'} items-center {clazz} w-full"
 >
   {#if name}
-    <p class="text-ellipsis text-zinc-400 mr-1">{name}</p>
+    <p class="mr-1 text-ellipsis text-[var(--muted)]">{name}</p>
   {/if}
-  <p class="text-zinc-600">{props.min}</p>
+  <p class="text-[var(--muted)]">{props.min}</p>
   <input
-    class="h-6 flex-1 px-1 disabled:opacity-50 disabled:cursor-not-allowed text-right rounded-lg bg-zinc-925 text-zinc-500"
+    class="h-6 min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50"
     type="range"
     disabled={automation && automation.curves.length > 0}
     {...props}
@@ -87,9 +87,9 @@
     }}
     on:change
   />
-  <p class="text-zinc-600">{props.max}</p>
+  <p class="text-[var(--muted)]">{props.max}</p>
   <output
-    class="h-6 w-11 rounded-lg bg-zinc-925 text-zinc-600 flex items-center px-1"
+    class="editor-control flex h-6 w-11 items-center justify-end px-1 tabular-nums"
   >
     <p>{scalar.toFixed(2)}</p>
   </output>
@@ -100,7 +100,7 @@
       toggles
       bind:toggled={isAutomationVisible}
       showOutline={false}
-      color="text-zinc-500"
+
     />
   {/if}
 </label>

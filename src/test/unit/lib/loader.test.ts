@@ -1,57 +1,79 @@
-/**
- * @vitest-environemnt jsdom
- */
+import { createMediaFromFile, releaseMedia } from "$lib/loader";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createMediaFromFile, resolveDuration } from "$lib/loader";
-import { beforeEach, describe, expect, it, vi } from "vitest"
+const file = (name: string, type = "") => new File(["sample data"], name, { type });
+const revoke = vi.fn();
 
-describe("createMediaFromFile", () => {
-  it("returns a wrapped promise when given a file", () => {
-    const media = createMediaFromFile(new File([], "test.jpg", {type: "image/jpeg"}));
-
-    expect(media).toHaveProperty("uuid");
-    expect(media).toHaveProperty("title");
-    expect(media).toHaveProperty("media");
-    expect(media.media).toBeInstanceOf(Promise);
-  });
+beforeEach(() => {
+  revoke.mockClear();
+  vi.stubGlobal("URL", class extends URL { static revokeObjectURL = revoke; });
 });
 
-describe("resolveDuration", () => {
-  beforeEach(() => {
-    vi.spyOn(window.HTMLVideoElement.prototype, "addEventListener").mockImplementationOnce((event, handler, options) => {
-      if (event === "loadedmetadata") {
-        // handler type is EventListenerOrEventListenerObject, so we need to narrow down type.
-        if (typeof handler === "function") handler(new Event("loadedmetadata"));
-        else handler.handleEvent(new Event("loadedmetadata"));
-      }
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("media import", () => {
+  it("rejects unsupported and empty files before creating a URL", async () => {
+    vi.mocked(URL.createObjectURL).mockClear();
+    await expect(createMediaFromFile(file("notes.txt", "text/plain")).media).rejects.toThrow("Unsupported file type");
+    await expect(createMediaFromFile(new File([], "empty.wav")).media).rejects.toThrow("empty");
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("uses a familiar extension when MIME is missing and reads video metadata once", async () => {
+    const createElement = vi.spyOn(document, "createElement");
+    const entry = createMediaFromFile(file("movie.MP4"));
+    const video: HTMLVideoElement = createElement.mock.results[0].value;
+    Object.defineProperties(video, {
+      duration: { value: 12.5 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 },
     });
+    video.dispatchEvent(new Event("loadedmetadata"));
 
-    vi.spyOn(window.HTMLAudioElement.prototype, "addEventListener").mockImplementationOnce((event, handler, options) => {
-      if (event === "loadedmetadata") {
-        if (typeof handler === "function") handler(new Event("loadedmetadata"));
-        else handler.handleEvent(new Event("loadedmetadata"));
-      }
+    expect(createElement).toHaveBeenCalledTimes(1);
+    const media = await entry.media;
+    expect(media).toMatchObject({ uuid: entry.uuid, title: "movie.MP4", type: "video", duration: 12.5, dimensions: [1920, 1080] });
+    expect(revoke).not.toHaveBeenCalled();
+    releaseMedia(media);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith("blob:mock");
+  });
+
+  it("reports decoding errors and releases the failed file URL", async () => {
+    const createElement = vi.spyOn(document, "createElement");
+    const { media } = createMediaFromFile(file("broken.wav", "audio/wav"));
+    createElement.mock.results[0].value.dispatchEvent(new Event("error"));
+    await expect(media).rejects.toThrow("could not read");
+    expect(revoke).toHaveBeenCalledWith("blob:mock");
+  });
+
+  it("rejects invalid duration without leaving an import pending", async () => {
+    const createElement = vi.spyOn(document, "createElement");
+    const { media } = createMediaFromFile(file("invalid.mp3", "audio/mpeg"));
+    createElement.mock.results[0].value.dispatchEvent(new Event("loadedmetadata"));
+    await expect(media).rejects.toThrow("no readable duration");
+    expect(revoke).toHaveBeenCalledWith("blob:mock");
+  });
+
+  it("times out and cleans up when the browser never reports metadata", async () => {
+    vi.useFakeTimers();
+    const { media } = createMediaFromFile(file("stalled.mp3", "audio/mpeg"));
+    const failure = expect(media).rejects.toThrow("could not read");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await failure;
+    expect(revoke).toHaveBeenCalledWith("blob:mock");
+  });
+
+  it("reads the natural dimensions of images", async () => {
+    const image = document.createElement("img");
+    Object.defineProperties(image, {
+      naturalWidth: { value: 640 }, naturalHeight: { value: 480 },
     });
-  })
-
-  it("rejects if the MIME type is invalid", () => {
-    const file = new File([], "test.jpg", {type: "none"});
-    expect(resolveDuration("blob:mock", "none")).rejects.toEqual("Invalid MIME type.");
-  });
-
-  it("rejects if the MIME type is image/*", () => {
-    const file = new File([], "test.jpg", {type: "image/jpeg"});
-    expect(resolveDuration("blob:mock", "image")).rejects.toEqual("Invalid MIME type.");
-  });
-
-  // FIXME: these are NaN because input file has no content, so it can't determine the duration.
-  it("resolves if the MIME type is video/*", () => {
-    const file = new File([], "test.mp4", {type: "video/mp4"});
-    expect(resolveDuration("blob:mock", "video")).resolves.toBe(NaN);
-  });
-
-  it("resolves if the MIME type is audio/*", () => {
-    const file = new File([], "test.mp3", {type: "audio/mpeg"});
-    expect(resolveDuration("blob:mock", "audio")).resolves.toBe(NaN);
+    vi.stubGlobal("Image", function () { return image; });
+    const { media } = createMediaFromFile(file("frame.webp", "image/webp"));
+    image.dispatchEvent(new Event("load"));
+    await expect(media).resolves.toMatchObject({ type: "image", dimensions: [640, 480] });
   });
 });

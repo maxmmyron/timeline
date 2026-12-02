@@ -1,35 +1,33 @@
 <script lang="ts">
-  import {
-    aCtx,
-    iRefs,
-    vRefs,
-    aRefs,
-    playerScale,
-    time,
-    volumeMultiplier,
-  } from "$lib/stores";
-
-  import {
-    rightChannelAnalyzer,
-    leftChannelAnalyzer,
-  } from "$lib/components/VolumeMeter.svelte";
-
+  import { aCtx, paused, playerScale, time, volumeMultiplier } from "$lib/stores";
+  import { rightChannelAnalyzer, leftChannelAnalyzer } from "$lib/components/VolumeMeter.svelte";
+  import { createPlaybackSync, getClipSourceTime } from "$lib/playback";
+  import { clipProgress, createAudioEffects, sampleEffects, videoFilter } from "$lib/effects";
   import { lerpAutomation } from "$lib/utils";
-  import { onMount } from "svelte";
+  import { afterUpdate, onMount } from "svelte";
 
   export let clip: App.Clip;
 
-  export let curr: App.Clip[] = [];
+  let element: HTMLMediaElement | undefined;
+  let gainNode: GainNode | undefined;
+  let panNode: StereoPannerNode | undefined;
+  let audioEffects: ReturnType<typeof createAudioEffects> | undefined;
 
-  let sourceNode: MediaElementAudioSourceNode;
-  let gainNode: GainNode = $aCtx!.createGain();
-  let panNode: StereoPannerNode = $aCtx!.createStereoPanner();
-  let splitter: ChannelSplitterNode = $aCtx!.createChannelSplitter(2);
+  const sync = createPlaybackSync();
+  $: output = clip.outputNode.outputs;
+  $: src = typeof $output.src === "string" && $output.src ? $output.src : undefined;
+  $: sourceTime = getClipSourceTime(clip, $time);
+  $: visible = !!src && sourceTime !== null;
+  $: effects = sampleEffects(clip.effects ?? [], clipProgress(clip, $time));
+  $: filter = clip.type === "audio" ? undefined : videoFilter(effects, clip.uuid);
+  $: audioEffects?.update(effects);
 
-  $: if (clip.type === "audio")
-    gainNode.gain.value =
-      lerpAutomation(clip.volume, clip.offset, $time) * $volumeMultiplier;
-  $: if (clip.type === "audio") panNode.pan.value = clip.pan;
+  afterUpdate(() => sync(element, src, clip, sourceTime, $paused));
+  const onMetadata = () => sync(element, src, clip, sourceTime, $paused, true);
+
+  $: if (clip.type === "audio" && gainNode)
+    gainNode.gain.value = lerpAutomation(clip.volume, clip.offset, $time) * $volumeMultiplier;
+  $: if (clip.type === "audio" && panNode) panNode.pan.value = clip.pan;
 
   let scaleX: number, scaleY: number, translateX: number, translateY: number;
 
@@ -45,68 +43,76 @@
   $: lerpedMatrix = [scaleX, 0, 0, scaleY, translateX, translateY];
 
   onMount(() => {
-    if (clip.media.type !== "audio") {
-      return;
-    }
+    const media = element;
+    if (!media) return;
+    if (clip.type !== "audio" || !$aCtx) return () => media.pause();
 
-    sourceNode = $aCtx!.createMediaElementSource($aRefs[clip.uuid]);
+    const context = $aCtx;
+    const source = context.createMediaElementSource(media);
+    const gain = gainNode = context.createGain();
+    const pan = panNode = context.createStereoPanner();
+    const splitter = context.createChannelSplitter(2);
 
-    sourceNode.connect(gainNode);
-    gainNode.connect(panNode);
-    panNode.connect(splitter);
-
+    const chain = audioEffects = createAudioEffects(context, source, gain);
+    chain.update(effects);
+    gain.connect(pan);
+    pan.connect(splitter);
     splitter.connect(leftChannelAnalyzer, 0);
     splitter.connect(rightChannelAnalyzer, 1);
-
-    panNode.connect($aCtx!.destination);
+    pan.connect(context.destination);
 
     return () => {
-      sourceNode.disconnect();
-      gainNode.disconnect();
-      panNode.disconnect();
+      media.pause();
+      chain.disconnect();
+      gain.disconnect();
+      pan.disconnect();
+      splitter.disconnect();
     };
-  });
-
-  let src: any;
-
-  clip.outputNode.outputs.subscribe((x: any) => {
-    src = x.src;
   });
 </script>
 
-{#if clip.media.type === "video"}
+{#if clip.type !== "audio" && effects.some(({ kind }) => kind === "distort")}
+  <svg class="pointer-events-none absolute" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      {#each effects as effect (effect.id)}
+        {#if effect.kind === "distort"}
+          <filter id={`distort-${clip.uuid}-${effect.id}`} x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="5" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale={48 * effect.amount} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        {/if}
+      {/each}
+    </defs>
+  </svg>
+{/if}
+
+{#if clip.type === "video"}
   <video
     class="absolute top-1/2 left-1/2 max-w-none"
     {src}
     title={clip.uuid}
-    bind:this={$vRefs[clip.uuid]}
+    bind:this={element}
+    on:loadedmetadata={onMetadata}
+    style:filter
     style:transform="translate(-50%, -50%) matrix({lerpedMatrix.join(",")})"
     style:z-index={clip.timelineZ}
-    class:hidden={curr.findIndex((c) => c.uuid === clip.uuid) === -1}
-    preload=""
+    class:hidden={!visible}
+    preload="auto"
     muted
   >
     <track kind="captions" />
   </video>
-  <!-- <div class="absolute top-1/2 left-1/2 w-4 h-4 bg-red-500 z-10" />
-  <div
-    class="absolute top-1/2 left-1/2 w-4 h-4 bg-blue-400 z-20"
-    style="transform: translateX({gainNode.gain.value * 250}px);"
-  />
-  <div
-    class="absolute top-1/2 left-1/2 w-4 h-4 bg-green-400 transform translate-x-[250px] z-10"
-  /> -->
-{:else if clip.media.type === "image"}
+{:else if clip.type === "image"}
   <img
     class="absolute top-1/2 left-1/2 max-w-none"
     {src}
     title={clip.uuid}
     alt=""
-    bind:this={$iRefs[clip.uuid]}
+    style:filter
     style:transform="translate(-50%, -50%) matrix({lerpedMatrix.join(",")})"
     style:z-index={clip.timelineZ}
-    class:hidden={curr.findIndex((c) => c.uuid === clip.uuid) === -1}
+    class:hidden={!visible}
   />
-{:else if clip.media.type === "audio"}
-  <audio class="hidden" {src} title={clip.uuid} bind:this={$aRefs[clip.uuid]} />
+{:else if clip.type === "audio"}
+  <audio class="hidden" {src} title={clip.uuid} bind:this={element} on:loadedmetadata={onMetadata} preload="metadata" />
 {/if}

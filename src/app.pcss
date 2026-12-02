@@ -1,71 +1,106 @@
-/* Write your global styles here, in PostCSS syntax */
-
-@tailwind base;
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-}
-
 @layer base {
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6,
-  p,
-  button,
-  input {
-    margin: theme("margin.0");
-    font-family: theme("fontFamily.mono");
+  :root {
+    color-scheme: dark;
+    --workspace: #0c0e11;
+    --surface: #13161a;
+    --raised: #191d22;
+    --inset: #101317;
+    --line: #2c333c;
+    --line-strong: #46515e;
+    --ink: #e3e8ed;
+    --muted: #9ca8b4;
+    --accent: #b9ef80;
+    --accent-soft: #252f20;
+    --video: #83dfcb;
+    --audio: #c4b4f4;
+    --danger: #ff9c96;
   }
 
-  h1,
-  h2 {
-    font-size: theme("fontSize.sm");
-    color: theme("colors.zinc.700");
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --workspace: #e7ebee;
+    --surface: #f8fafb;
+    --raised: #eef2f4;
+    --inset: #e9edf0;
+    --line: #cbd3da;
+    --line-strong: #9aa7b3;
+    --ink: #1e2832;
+    --muted: #546372;
+    --accent: #33691e;
+    --accent-soft: #e0ebd9;
+    --video: #16675a;
+    --audio: #6240a0;
+    --danger: #a52d2a;
   }
 
-  h3,
-  h4,
-  h5,
-  h6,
-  p,
-  button,
-  input {
-    color: theme("colors.zinc.700");
-    font-size: theme("fontSize.xs");
+  body {
+    background: var(--workspace);
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 0.75rem;
+    scrollbar-color: var(--line-strong) var(--inset);
   }
 
-  hr {
-    border-color: theme("colors.zinc.200");
+  h1, h2, h3 { font-weight: 600; }
+  hr { border-color: var(--line); }
+  input[type="range"] { accent-color: var(--accent); }
+
+  :focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
   }
 
-  @media (prefers-color-scheme: dark) {
-    h1,
-    h2 {
-      color: theme("colors.zinc.200");
-    }
+  ::selection {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+}
 
-    h3,
-    h4,
-    h5,
-    h6,
-    p,
-    button,
-    input {
-      color: theme("colors.zinc.400");
-    }
+@layer components {
+  .editor-frame {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    @apply min-w-0 min-h-0;
   }
 
-  hr {
-    border-color: theme("colors.zinc.800");
+  .editor-bar {
+    background: var(--raised);
+    border-bottom: 1px solid var(--line);
+    @apply min-h-8 shrink-0;
+  }
+
+  .editor-label {
+    color: var(--muted);
+    @apply text-[11px] font-semibold uppercase tracking-wider;
+  }
+
+  .editor-control {
+    background: var(--raised);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    @apply rounded-sm;
+  }
+
+  button.editor-control:hover:not(:disabled),
+  button.editor-control[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--line-strong);
+  }
+
+  .editor-empty {
+    color: var(--muted);
+    border: 1px dashed var(--line-strong);
+    @apply mx-2 px-3 py-2 text-center;
+  }
+
+  .monitor-grid {
+    background-color: var(--inset);
+    background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    background-size: 16px 16px;
   }
 }

@@ -50,10 +50,10 @@
     : 'flex gap-1'} items-center {clazz}"
 >
   {#if name}
-    <p class="text-ellipsis text-zinc-400 mr-1">{name}</p>
+    <p class="mr-1 text-ellipsis text-[var(--muted)]">{name}</p>
   {/if}
   <input
-    class="h-6 w-11 px-1 disabled:opacity-50 disabled:cursor-not-allowed text-right rounded-lg bg-zinc-925 text-zinc-500"
+    class="editor-control h-6 w-11 px-1 text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
     type="number"
     disabled={automation && automation.curves.length > 0}
     {...props}
@@ -95,7 +95,7 @@
       toggles
       bind:toggled={isAutomationVisible}
       showOutline={false}
-      color="text-zinc-500"
+
     />
   {/if}
 </label>

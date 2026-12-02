@@ -751,18 +751,18 @@
   <hr />
   <div class="flex justify-end items-center gap-2">
     {#if !isExporting}
-      <div class="h-1 w-24 rounded-full bg-zinc-900"></div>
+      <div class="h-1 w-24 rounded-full bg-[var(--inset)]"></div>
     {:else}
-      <div class="h-1 w-24 rounded-full bg-zinc-800">
+      <div class="h-1 w-24 rounded-full bg-[var(--inset)]">
         <div
-          class="h-full bg-blue-400 rounded-full transition-all"
+          class="h-full bg-[var(--accent)] rounded-full transition-all"
           style:width="{$exportPercentage * 100}%"
         ></div>
       </div>
     {/if}
     <button
       on:click={exportVideo}
-      class="border border-zinc-800 px-3 py-1 rounded-sm"
+      class="editor-control px-3 py-1 font-medium disabled:opacity-50"
       disabled={isExporting}
     >
       <p class="uppercase">Export</p>

@@ -1,23 +1,12 @@
 <script lang="ts">
   export let time = 0;
 
-  const timingRules: ((arg0: number) => number)[] = [
-    (runtime) => runtime / 3600,
-    (runtime) => (runtime % 3600) / 60,
-    (runtime) => runtime % 60,
-  ];
+  $: milliseconds = Math.max(0, Math.round(time * 1000));
+  $: hours = Math.floor(milliseconds / 3_600_000);
+  $: minutes = Math.floor(milliseconds / 60_000) % 60;
+  $: seconds = Math.floor(milliseconds / 1000) % 60;
+  $: fraction = String(milliseconds % 1000).padStart(3, "0");
+  $: timestamp = [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 </script>
 
-<article class="flex">
-  {#each timingRules as r, i}
-    <p class="text-inherit">
-      {Math.floor(r(time)).toString().padStart(2, "0")}:
-    </p>
-  {/each}
-  <p class="text-inherit">
-    {Math.round((time % 1) * 1000)
-      .toString()
-      .padStart(3, "0")
-      .slice(0, 3)}
-  </p>
-</article>
+<span class="whitespace-nowrap font-mono tabular-nums">{timestamp}:{fraction}</span>
