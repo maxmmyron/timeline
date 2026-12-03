@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { aCtx, paused, playerScale, time, volumeMultiplier } from "$lib/stores";
+  import { aCtx, paused, time, volumeMultiplier } from "$lib/stores";
   import { rightChannelAnalyzer, leftChannelAnalyzer } from "$lib/components/VolumeMeter.svelte";
   import { createPlaybackSync, getClipSourceTime } from "$lib/playback";
   import { clipProgress, createAudioEffects, sampleEffects, videoFilter } from "$lib/effects";
   import { lerpAutomation } from "$lib/utils";
+  import { sampleRotation } from "$lib/transform-automation";
   import { afterUpdate, onMount } from "svelte";
 
   export let clip: App.Clip;
@@ -30,17 +31,17 @@
   $: if (clip.type === "audio" && panNode) panNode.pan.value = clip.pan;
 
   let scaleX: number, scaleY: number, translateX: number, translateY: number;
+  $: rotation = clip.type === "audio" ? 0 : sampleRotation(clip, $time);
 
   $: if (clip.type !== "audio")
-    scaleX = lerpAutomation(clip.matrix[0], clip.offset, $time) * $playerScale;
+    scaleX = lerpAutomation(clip.matrix[0], clip.offset, $time);
   $: if (clip.type !== "audio")
-    scaleY = lerpAutomation(clip.matrix[3], clip.offset, $time) * $playerScale;
+    scaleY = lerpAutomation(clip.matrix[3], clip.offset, $time);
   $: if (clip.type !== "audio")
     translateX = lerpAutomation(clip.matrix[4], clip.offset, $time);
   $: if (clip.type !== "audio")
     translateY = lerpAutomation(clip.matrix[5], clip.offset, $time);
 
-  $: lerpedMatrix = [scaleX, 0, 0, scaleY, translateX, translateY];
 
   onMount(() => {
     const media = element;
@@ -88,13 +89,17 @@
 
 {#if clip.type === "video"}
   <video
-    class="absolute top-1/2 left-1/2 max-w-none"
+    class="absolute top-1/2 left-1/2 max-w-none cursor-move select-none"
+    data-preview-clip={clip.uuid}
+    draggable="false"
     {src}
     title={clip.uuid}
     bind:this={element}
     on:loadedmetadata={onMetadata}
+    style:width="{clip.media.dimensions[0]}px"
+    style:height="{clip.media.dimensions[1]}px"
     style:filter
-    style:transform="translate(-50%, -50%) matrix({lerpedMatrix.join(",")})"
+    style:transform="translate(-50%, -50%) translate({translateX}px, {translateY}px) rotate({rotation}deg) scale({scaleX}, {scaleY})"
     style:z-index={clip.timelineZ}
     class:hidden={!visible}
     preload="auto"
@@ -104,12 +109,16 @@
   </video>
 {:else if clip.type === "image"}
   <img
-    class="absolute top-1/2 left-1/2 max-w-none"
+    class="absolute top-1/2 left-1/2 max-w-none cursor-move select-none"
+    data-preview-clip={clip.uuid}
+    draggable="false"
     {src}
     title={clip.uuid}
     alt=""
+    style:width="{clip.media.dimensions[0]}px"
+    style:height="{clip.media.dimensions[1]}px"
     style:filter
-    style:transform="translate(-50%, -50%) matrix({lerpedMatrix.join(",")})"
+    style:transform="translate(-50%, -50%) translate({translateX}px, {translateY}px) rotate({rotation}deg) scale({scaleX}, {scaleY})"
     style:z-index={clip.timelineZ}
     class:hidden={!visible}
   />

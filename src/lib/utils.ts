@@ -4,7 +4,8 @@
 
 import { get, writable } from "svelte/store";
 import { v4 as uuidv4 } from "uuid";
-import { audioClips, paused, scale, scaleFactor, scroll, time, timelineWidth, videoClips } from "./stores";
+import { audioClips, loopPlayback, paused, scale, scaleFactor, scroll, time, timelineWidth, videoClips } from "./stores";
+import { advancePlaybackTime } from "./playback";
 
 /**
  * Gets the current clips at the given time. This returns a comma-
@@ -67,7 +68,18 @@ export const frame = (timestamp: DOMHighResTimeStamp) => {
   const delta = timestamp - lastTimestamp;
   lastTimestamp = timestamp;
 
-  time.update(t => t + delta / 1000);
+  const current = get(time);
+  const looping = get(loopPlayback);
+  const projectEnd = looping ? getTimelineEnd([...get(videoClips), ...get(audioClips)]) : 0;
+  const next = advancePlaybackTime(current, delta / 1000, looping, projectEnd);
+  const left = get(scroll);
+  const right = left + get(timelineWidth);
+  const pixelsPerSecond = get(scaleFactor);
+  if (next < current || (current * pixelsPerSecond >= left && current * pixelsPerSecond < right && next * pixelsPerSecond >= right)) {
+    updateScrubberAndScroll(next);
+  } else {
+    time.set(next);
+  }
 
   requestAnimationFrame(frame);
 };
@@ -108,10 +120,11 @@ export const createClip = <T = App.MediaType>(resolved: App.Media<T>, opts?: Par
   if (resolved.type === "video" || resolved.type === "image") {
     base = {
       ...base,
+      rotation: createAutomation("rotation", resolved.duration, { initial: 0 }),
       matrix: [
-        createAutomation("scale", (<App.ImageMedia | App.VideoMedia>resolved).dimensions[0]),
+        createAutomation("scale", resolved.duration, { bounds: [0, 6] }),
         0, 0,
-        createAutomation("scale", (<App.ImageMedia | App.VideoMedia>resolved).dimensions[1]),
+        createAutomation("scale", resolved.duration, { bounds: [0, 6] }),
         createAutomation("position", resolved.duration, {initial: 0}),
         createAutomation("position", resolved.duration, {initial: 0})
       ],
@@ -180,9 +193,21 @@ export const updateScrubberAndScroll = (t: number) => {
   }
 };
 
-export const zoomTimeline = (nextScale: number) => {
+export function getTimelineFitScale(end: number, width: number) {
+  if (!Number.isFinite(end) || end <= 0 || width <= 0) return undefined;
+  return Math.min(5, (Math.max(1, width - 16) / end) / 100);
+}
+
+export function fitTimelineToProject(end: number) {
+  const fitted = getTimelineFitScale(end, get(timelineWidth));
+  if (!fitted) return;
+  scale.set(fitted);
+  scroll.set(0);
+}
+
+export const zoomTimeline = (nextScale: number, minimum = 0.02) => {
   const currentScale = get(scale);
-  const clamped = Math.min(5, Math.max(0.02, nextScale));
+  const clamped = Math.min(5, Math.max(minimum, nextScale));
   if (clamped === currentScale) return;
 
   const left = get(scroll);
@@ -208,25 +233,18 @@ export const createAutomation = <T = App.AutomationType>(type: T, duration: numb
 });
 
 export const lerpAutomation = <T = App.AutomationType>(a: App.Automation<T>, offset: number, time: number): number => {
-  if (a.curves.length === 0) return a.staticVal;
+  const points = a.curves;
+  if (!points.length) return a.staticVal;
 
-  const t = time - offset;
-
-  const startIdx = a.curves.findIndex((c,i) => {
-    let end = a.curves[i + 1] ? a.curves[i+1][0] : a.duration;
-    if (c[0] <= t && end >= t) return true;
-    return false;
-  });
-
-  if (startIdx === -1) {
-    if (t < a.curves[0][0]) return a.curves[0][1];
-    if (t > a.curves[a.curves.length - 1][0]) return a.curves[a.curves.length - 1][1];
+  const elapsed = time - offset - a.offset;
+  const t = a.duration > 0 ? elapsed / a.duration : elapsed < 0 ? 0 : 1;
+  if (t <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [right, to] = points[i];
+    const [left, from] = points[i - 1];
+    if (t < right && right > left) return from + (to - from) * (t - left) / (right - left);
   }
-
-  const startNode = a.curves[startIdx];
-  const endNode = a.curves[startIdx + 1];
-
-  return (startNode[1] * (endNode[0] - startNode[0])) + (endNode[1] * (t - startNode[0])) / (endNode[0] - startNode[0]);
+  return points[points.length - 1][1];
 };
 
 export const createNode = <T extends (args: any) => Record<string, any>>(

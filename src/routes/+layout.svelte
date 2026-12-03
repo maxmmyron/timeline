@@ -4,6 +4,37 @@
   import "../app.pcss";
 
   let light = false;
+  let workspace: HTMLElement;
+  let timelineHeight: number | undefined;
+
+  function resizeTimeline(event: KeyboardEvent) {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+    const direction = event.key === "ArrowUp" ? 1 : event.key === "ArrowDown" ? -1 : 0;
+    if (!direction) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, dialog[open]"))) return;
+
+    const timeline = workspace?.querySelector<HTMLElement>("[data-timeline-pane]");
+    if (!timeline) return;
+    adjustTimelineHeight(timeline, direction * 32, event);
+  }
+
+  function resizeTimelineWithWheel(event: WheelEvent) {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    const target = event.target;
+    const timeline = target instanceof Element ? target.closest<HTMLElement>("[data-timeline-pane]") : null;
+    if (!timeline || !workspace?.contains(timeline)) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 96 : 1;
+    const delta = event.deltaY * unit;
+    if (delta) adjustTimelineHeight(timeline, -Math.max(-96, Math.min(96, delta)), event);
+  }
+
+  function adjustTimelineHeight(timeline: HTMLElement, delta: number, event: KeyboardEvent | WheelEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    // Step from the rendered height so reversing direction works immediately at a layout limit.
+    timelineHeight = timeline.getBoundingClientRect().height + delta;
+  }
 
   onMount(() => {
     light = document.documentElement.dataset.theme === "light";
@@ -26,6 +57,8 @@
   <title>Timeline · Editing workspace</title>
 </svelte:head>
 
+<svelte:window on:keydown|capture={resizeTimeline} on:wheel|capture|nonpassive={resizeTimelineWithWheel} />
+
 <div class="flex min-h-dvh flex-col lg:h-dvh">
   <header class="editor-bar flex items-center justify-between gap-3 px-2 sm:px-3">
     <div class="flex min-w-0 items-center gap-2">
@@ -41,7 +74,7 @@
     </div>
   </header>
 
-  <main class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[11rem,minmax(17rem,48vh),11rem,14rem] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)_minmax(14rem,1.1fr)] lg:grid-rows-[minmax(0,1fr)_clamp(11rem,30dvh,20rem)]">
+  <main class="workspace grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)_minmax(17rem,1.3fr)]" bind:this={workspace} style:--timeline-height={timelineHeight === undefined ? null : `${timelineHeight}px`}>
     {#if $aCtx}
       <slot />
     {:else}
@@ -57,12 +90,25 @@
     <div class="flex flex-wrap gap-x-3">
       <span><kbd>Space</kbd> Play / pause</span>
       <span><kbd>← / →</kbd> Frame</span>
+      <span><kbd>Alt + ↑ / ↓</kbd> or <kbd>Alt + scroll</kbd> Timeline height</span>
       <span class="hidden sm:inline"><kbd>Home / End</kbd> Jump</span>
     </div>
   </footer>
 </div>
 
 <style>
+  .workspace {
+    grid-template-rows: 11rem minmax(17rem, 48vh) 18rem clamp(10rem, var(--timeline-height, 14rem), 40rem);
+  }
+
+  @media (min-width: 1024px) {
+    .workspace {
+      --timeline-min: min(11rem, 48dvh);
+      --timeline-max: max(var(--timeline-min), calc(100% - 9rem));
+      grid-template-rows: minmax(0, 1fr) clamp(var(--timeline-min), var(--timeline-height, clamp(11rem, 30dvh, 20rem)), var(--timeline-max));
+    }
+  }
+
   .light-mark { color: var(--surface); }
   .running { color: var(--accent); }
   kbd { color: var(--ink); }

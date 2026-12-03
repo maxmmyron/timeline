@@ -12,7 +12,8 @@
 
   // if dynamic bounds are enabled, we need to update the value bounds whenever
   // the user changes the bounds properties
-  $: if (dynamicBounds) automation.valueBounds = [min, max];
+  $: if (dynamicBounds && max > min) automation.valueBounds = [min, max];
+
 
   let canvas: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -51,17 +52,15 @@
   });
 
   const rerender = () => {
-    if (!ctx) {
-      throw new Error("Error mounting AutomationPanel: No canvas context.");
-    }
+    if (!ctx || !editW || !editH || max <= min) return;
+    if (canvas.width !== editW) canvas.width = editW;
+    if (canvas.height !== editH) canvas.height = editH;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    for (let i = 0; i < automation.curves.length; i++) {
+    for (let i = 0; i < automation.curves.length - 1; i++) {
       const [x1, y1] = automation.curves[i];
-      // if we're at the last point, use the previous point's Y value
-      // (i.e. self)
-      const [x2, y2] = automation.curves[i + 1] || [automation.duration, y1];
+      const [x2, y2] = automation.curves[i + 1];
 
       ctx.beginPath();
       ctx.moveTo(x1 * canvas.width, unnormY(y1, canvas.height));
@@ -125,25 +124,16 @@
   };
 
   const normY = (px: number) => (1 - px / editH) * (max - min) + min;
-  const unnormY = (y: number, h: number) => (1 - (y - min) / (max - min)) * h;
+  const unnormY = (y: number, h: number) => (1 - (y - min) / Math.max(max - min, 0.0001)) * h;
+  $: automation, min, max, editW, editH, rerender();
 </script>
 
 <svelte:window
   on:mousemove={(e) => {
-    move(e);
-    rerender();
+    if (activeIdx !== -1) move(e);
   }}
   on:mouseup={() => (activeIdx = -1)}
-  on:keydown={(e) => {
-    if (e.key === "Delete" && selectedIdx !== -1) {
-      if (selectedIdx === 0 || selectedIdx === automation.curves.length - 1)
-        return;
-      automation.curves.splice(selectedIdx, 1);
-      automation.curves = [...automation.curves];
-      selectedIdx = -1;
-      rerender();
-    }
-  }}
+
 />
 
 <section class="my-2 border border-[var(--line)] p-1">
@@ -155,7 +145,7 @@
       <ScalarSetting
         name="Duration"
         bind:scalar={automation.duration}
-        props={{ min: 0, max: Infinity, step: 0.01 }}
+        props={{ min: 0.01, max: Infinity, step: 0.01 }}
         strictBounds
       />
       <ScalarSetting
@@ -206,7 +196,7 @@
             );
 
             for (let i = 0; i < automation.curves.length; i++) {
-              if (automation.curves[i][0] > x) {
+              if (automation.curves[i][0] > x && x > 0 && !automation.curves.some(([key]) => key === x)) {
                 automation.curves.splice(i, 0, [x, y]);
                 automation.curves = [...automation.curves];
                 rerender();
@@ -220,11 +210,19 @@
             <!-- Convert x and y scalar values back to pixels -->
             {@const [x, y] = [
               curve[0] * editW,
-              (1 - (curve[1] - min) / (max - min)) * editH,
+              unnormY(curve[1], editH),
             ]}
             <button
               class="absolute w-3 h-3 flex justify-center items-center transform -translate-x-1/2 -translate-y-1/2"
               style="left:{x}px; top:{y}px"
+              aria-label={`Automation key ${i + 1}`}
+              on:keydown={(event) => {
+                if (event.key !== "Delete" && event.key !== "Backspace") return;
+                event.preventDefault();
+                if (i === 0 || i === automation.curves.length - 1) return;
+                automation.curves = automation.curves.filter((_, index) => index !== i);
+                selectedIdx = -1;
+              }}
               on:mousedown={(e) => {
                 initialMousePos = [
                   e.clientX - canvas.getBoundingClientRect().left,
@@ -274,6 +272,8 @@
         strictBounds
       />
     </div>
+
+    <p class="col-span-full text-[11px] text-[var(--muted)]">Ctrl-click the graph to add a key. Drag keys to edit.</p>
 
     <!-- Timings -->
     <div class="col-start-2 col-span-2 row-start-3 flex justify-between">

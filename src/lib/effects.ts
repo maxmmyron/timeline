@@ -2,7 +2,7 @@ import { v4 as uuid } from "uuid";
 
 export type EffectKind = "fade-in" | "fade-out" | "blur" | "distort" | "bitcrush";
 export type EffectPoint = { x: number; y: number };
-export type ClipEffect = { id: string; kind: EffectKind; enabled: boolean; points: EffectPoint[] };
+export type ClipEffect = { id: string; kind: EffectKind; enabled: boolean; points: EffectPoint[]; window?: [number, number] };
 export type EffectSample = { id: string; kind: EffectKind; amount: number };
 
 export const effectLabels: Record<EffectKind, string> = {
@@ -42,9 +42,14 @@ export function clipProgress(clip: App.Clip, time: number) {
   return duration > 0 ? unit((time - clip.offset) / duration) : 0;
 }
 
+export function effectProgress(effect: ClipEffect, progress: number) {
+  const [start, end] = effect.window ?? [0, 1];
+  return start + (end - start) * progress;
+}
+
 // Preview and future export backends can consume the same ordered parameters.
 export function sampleEffects(effects: readonly ClipEffect[], progress: number): EffectSample[] {
-  return effects.filter((effect) => effect.enabled).map(({ id, kind, points }) => ({ id, kind, amount: sampleCurve(points, progress) }));
+  return effects.filter((effect) => effect.enabled).map((effect) => ({ id: effect.id, kind: effect.kind, amount: sampleCurve(effect.points, effectProgress(effect, progress)) }));
 }
 
 export function videoFilter(samples: readonly EffectSample[], clipId: string) {

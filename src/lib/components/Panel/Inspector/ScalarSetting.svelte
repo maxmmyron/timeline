@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
   import IconButton from "$lib/components/IconButton.svelte";
+    import type { SvelteHTMLElements } from "svelte/elements";
 
   export let name: string | null = "";
   export let scalar: number;
@@ -17,10 +18,7 @@
   export let strictBounds: boolean = false;
 
   // TODO: could change to restProps? how?
-  export let props: svelteHTML.HTMLProps<
-    "input",
-    svelteHTML.HTMLAttributes<any>
-  > & {
+  export let props: SvelteHTMLElements["input"] & {
     min: number;
     max: number;
     step: number;
@@ -58,13 +56,16 @@
     disabled={automation && automation.curves.length > 0}
     {...props}
     {...$$restProps}
-    bind:value={scalar}
+    value={scalar}
     alt="Manual property entry"
+    on:input={(e) => {
+      const parsed = e.currentTarget.valueAsNumber;
+      if (!strictBounds && Number.isFinite(parsed)) scalar = parsed;
+    }}
     on:change={(e) => {
-      let parsed = parseFloat(e.currentTarget.value);
-      if (strictBounds)
-        scalar = Math.min(props.max, Math.max(props.min, parsed));
-      else scalar = parsed;
+      const parsed = e.currentTarget.valueAsNumber;
+      if (Number.isFinite(parsed)) scalar = strictBounds ? Math.min(props.max, Math.max(props.min, parsed)) : parsed;
+      e.currentTarget.value = String(scalar);
     }}
     on:mouseenter={() => (isHovered = true)}
     on:mouseleave={() => (isHovered = false)}

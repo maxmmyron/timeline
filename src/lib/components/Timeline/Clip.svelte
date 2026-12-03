@@ -11,6 +11,7 @@
   } from "$lib/stores";
   import { CLIP_TRIM_HANDLE_WIDTH, getClipDuration, getClipEndPos, getClipTrimEdge } from "$lib/utils";
   import { onMount } from "svelte";
+  import { splitTimelineClip, toggleClipSelection } from "$lib/timeline-edits";
 
   onMount(() => {
     // on unmount, deselect the clip if it is selected.
@@ -29,6 +30,7 @@
   let activePointer: number | null = null;
   let dragStartX = 0;
   let dragging = false;
+  let suppressClick = false;
   let resizeMode: ResizeMode | null = null;
 
 
@@ -236,47 +238,12 @@
     initial.x = x;
   };
 
-  const slice = (splitTime: number) => {
-    let clips = clip.media.type === "audio" ? $audioClips : $videoClips;
 
-    // if the time is outside the clip, do nothing
-    // if (
-    //   splitTime < clip.offset ||
-    //   splitTime > clip.offset + clip.media.duration
-    // )
-    //   return;
-
-    let splitOffset = splitTime - clip.offset;
-    let clipDuration = clip.media.duration - clip.start - clip.end;
-
-    let leftClip = structuredClone(clip);
-    let rightClip = structuredClone(clip);
-
-    leftClip.end = clip.end + (clipDuration - splitOffset);
-
-    rightClip.offset = clip.offset + splitOffset;
-    rightClip.start = clip.start + splitOffset;
-
-    const oldUUID = clip.uuid;
-    $selected = null;
-
-    if (clip.type === "video" || clip.type === "image") {
-      clips = [...clips, leftClip, rightClip] as (
-        | App.VideoClip
-        | App.ImageClip
-      )[];
-      clips = clips.filter((c) => c.uuid !== oldUUID);
-      $videoClips = clips;
-    } else {
-      clips = [...clips, leftClip, rightClip] as App.AudioClip[];
-      clips = clips.filter((c) => c.uuid !== oldUUID);
-      $audioClips = clips;
-    }
-  };
 </script>
 
 
 <button
+  data-timeline-clip
   class="timeline-clip absolute h-6 min-w-2 touch-none rounded-sm border"
   class:audio-clip={clip.type === "audio"}
   aria-pressed={selectedUUID === clip.uuid}
@@ -290,37 +257,36 @@
   bind:this={clipEl}
   on:pointerdown|stopPropagation={(e) => {
     if (!e.isPrimary || e.button !== 0 || activePointer !== null) return;
+    suppressClick = false;
+    if ($pointerMode === "slice") return;
     const { left, right, top, bottom } = clipEl.getBoundingClientRect();
     // Native buttons can receive the press instead of their decorative handles.
     const edge = e.clientY >= top && e.clientY <= bottom ? getClipTrimEdge(e.clientX, left, right) : null;
-    if (!edge && $pointerMode === "slice") {
-      slice((e.clientX - getTimelineLeft() + $scroll) / $scaleFactor);
-      $pointerMode = "select";
-      return;
-    }
+
     clipEl.setPointerCapture(e.pointerId);
     activePointer = e.pointerId;
     dragStartX = e.clientX;
     dragging = false;
-    $selected = [clip.uuid, clip.media.type];
     if (edge) {
+      suppressClick = true;
+      $selected = [clip.uuid, clip.type];
       resizeMode = edge;
       setInitialValues(e.clientX);
       return;
     }
-    if (clip.media.type === "audio")
-      clip.timelineZ =
-        $audioClips.reduce((acc, clip) => Math.max(acc, clip.timelineZ), 0) + 1;
-    else
-      clip.timelineZ =
-        $videoClips.reduce((acc, clip) => Math.max(acc, clip.timelineZ), 0) + 1;
     moveOffset = e.clientX - left;
   }}
   on:pointermove={(e) => {
     if (e.pointerId !== activePointer) return;
     if (resizeMode) resizeClip(e);
     else if (dragging || Math.abs(e.clientX - dragStartX) >= 3) {
-      dragging = true;
+      if (!dragging) {
+        dragging = true;
+        suppressClick = true;
+        $selected = [clip.uuid, clip.type];
+        const siblings = clip.type === "audio" ? $audioClips : $videoClips;
+        clip.timelineZ = siblings.reduce((max, item) => Math.max(max, item.timelineZ), 0) + 1;
+      }
       moveClip(e);
     }
   }}
@@ -330,20 +296,20 @@
     resizeMode = null;
   }}
   on:dblclick|stopPropagation={() => {
+    if ($pointerMode !== "select") return;
+    $selected = [clip.uuid, clip.type];
     $paused = true;
     $time = clip.offset;
   }}
-  on:click|stopPropagation={() => {
-    $selected = [clip.uuid, clip.media.type];
-  }}
-  on:keydown|stopPropagation={(e) => {
-    if (e.key === "Delete" && selectedUUID === clip.uuid) {
-      if (clip.media.type === "audio")
-        $audioClips = $audioClips.filter((c) => c.uuid !== clip.uuid);
-      else $videoClips = $videoClips.filter((c) => c.uuid !== clip.uuid);
+  on:click|stopPropagation={(event) => {
+    if (event.detail && suppressClick) return;
+    if ($pointerMode === "slice") {
+      const at = event.detail ? (event.clientX - getTimelineLeft() + $scroll) / $scaleFactor : $time;
+      splitTimelineClip(clip, at);
+    } else {
+      $selected = toggleClipSelection($selected?.[0], clip);
     }
   }}
-  on:click
 >
   <span aria-hidden="true" class="absolute left-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]" class:rounded-bl-none={coverCount > 0}></span>
   <span class="pointer-events-none absolute inset-y-0 inset-x-[min(var(--trim-handle-width),25%)] flex items-center overflow-hidden">

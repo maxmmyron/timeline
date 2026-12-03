@@ -1,8 +1,12 @@
 <script lang="ts">
-  import EffectCurve from "./EffectCurve.svelte";
+  import AutomationCurve from "./AutomationCurve.svelte";
   import { audioClips, paused, time, videoClips } from "$lib/stores";
-  import { clipProgress, createEffect, effectKinds, effectLabels, type ClipEffect, type EffectKind } from "$lib/effects";
+  import { clipProgress, createEffect, effectKinds, effectLabels, effectProgress, sampleCurve, type ClipEffect, type EffectKind } from "$lib/effects";
   import { updateScrubberAndScroll } from "$lib/utils";
+  import { onDestroy } from "svelte";
+  import { getClipSourceTime } from "$lib/playback";
+  import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
+
 
   export let current: App.Clip;
 
@@ -11,6 +15,23 @@
   $: effects = current.effects ?? [];
   $: active = effects.find((effect) => effect.id === selectedId);
   $: progress = clipProgress(current, $time);
+
+  function selectEffect(id: string | null) {
+    selectedId = id;
+    if (id) claimAutomationKey(keyPlayhead);
+    else releaseAutomationKey(keyPlayhead);
+  }
+
+  function keyPlayhead() {
+    if (!active || getClipSourceTime(current, $time) === null) return;
+    $paused = true;
+    const x = effectProgress(active, clipProgress(current, $time));
+    const point = { x, y: sampleCurve(active.points, x) };
+    const points = [...active.points.filter((key) => Math.abs(key.x - x) > 1e-6), point].sort((a, b) => a.x - b.x);
+    edit(active.id, { points });
+  }
+
+  onDestroy(() => releaseAutomationKey(keyPlayhead));
 
   function save(effects: ClipEffect[]) {
     const id = current.uuid;
@@ -40,7 +61,7 @@
     <form class="flex shrink-0 gap-1" on:submit|preventDefault={() => {
       const effect = createEffect(nextKind);
       save([...effects, effect]);
-      selectedId = effect.id;
+      selectEffect(effect.id);
     }}>
       <select class="editor-control px-1 py-0.5" aria-label="Filter to add" bind:value={nextKind}>
         {#each effectKinds(current.type) as kind}
@@ -51,12 +72,12 @@
     </form>
   </div>
 
-  <div class="min-h-0 flex-1 overflow-auto p-2">
+  <div class="p-2">
     <div class="flex flex-wrap items-center gap-1" aria-label="Source to output filter chain">
       <span class="editor-label">Source</span>
       {#each effects as effect, i (effect.id)}
         <span class="text-[var(--muted)]" aria-hidden="true">→</span>
-        <button class="editor-control px-1.5 py-0.5" class:bypassed={!effect.enabled} type="button" aria-pressed={selectedId === effect.id} on:click={() => (selectedId = effect.id)}>{i + 1} {effectLabels[effect.kind]}</button>
+        <button class="editor-control px-1.5 py-0.5" class:bypassed={!effect.enabled} type="button" aria-pressed={selectedId === effect.id} on:click={() => selectEffect(effect.id)}>{i + 1} {effectLabels[effect.kind]}</button>
       {/each}
       <span class="text-[var(--muted)]" aria-hidden="true">→</span>
       <span class="editor-label">Output</span>
@@ -72,11 +93,11 @@
           <button class="editor-control px-1.5" type="button" aria-pressed={!active.enabled} on:click={() => edit(active.id, { enabled: !active.enabled })}>Bypass</button>
           <button class="editor-control px-1.5" type="button" on:click={() => {
             save(effects.filter(({ id }) => id !== active.id));
-            selectedId = effects[index + 1]?.id ?? effects[index - 1]?.id ?? null;
+            selectEffect(effects[index + 1]?.id ?? effects[index - 1]?.id ?? null);
           }}>Remove filter</button>
         </div>
         {#key active.id}
-          <EffectCurve points={active.points} {progress} on:change={(event) => edit(active.id, { points: event.detail })} />
+          <AutomationCurve points={active.points} progress={effectProgress(active, progress)} on:change={(event) => edit(active.id, { points: event.detail })} />
         {/key}
       </div>
     {:else}

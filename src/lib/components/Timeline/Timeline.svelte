@@ -1,7 +1,7 @@
 <script lang="ts">
   import Clip from "./Clip.svelte";
   import Runtime from "../Runtime.svelte";
-  import { audioClips, paused, scaleFactor, scroll, selected, time, timelineWidth, videoClips } from "$lib/stores";
+  import { audioClips, paused, scaleFactor, scroll, time, timelineWidth, videoClips } from "$lib/stores";
   import { getRulerInterval, getTimelineEnd } from "$lib/utils";
   import { afterUpdate } from "svelte";
 
@@ -35,7 +35,7 @@
     if (!(target instanceof HTMLElement) || !target.hasAttribute("data-scrub") || !event.isPrimary || event.button !== 0 || scrubPointer !== null) return;
     scrubPointer = event.pointerId;
     target.setPointerCapture(event.pointerId);
-    $selected = null;
+
     $paused = true;
     seek(event.clientX);
   }

@@ -1,4 +1,4 @@
-import { createPlaybackSync, getClipSourceTime } from "$lib/playback";
+import { advancePlaybackTime, createPlaybackSync, getClipSourceTime } from "$lib/playback";
 import { createClip } from "$lib/utils";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,17 @@ function mockMedia(kind: "audio" | "video", initialTime = 0) {
 const src = "blob:media";
 const audioClip = () => createClip<"audio">({ type: "audio", duration: 10, uuid: "audio", title: "Audio", audioSrc: src }, { offset: 5, start: 2, end: 1 });
 const videoClip = () => createClip<"video">({ type: "video", duration: 10, uuid: "video", title: "Video", audioSrc: src, videoSrc: src, dimensions: [640, 480] }, { offset: 5, start: 2, end: 1 });
+
+describe("timeline looping", () => {
+  it("runs past the project end when looping is off", () => {
+    expect(advancePlaybackTime(9.75, 0.5, false, 10)).toBe(10.25);
+  });
+
+  it("wraps and preserves the extra frame time only for a nonempty project", () => {
+    expect(advancePlaybackTime(9.75, 0.5, true, 10)).toBe(0.25);
+    expect(advancePlaybackTime(9.75, 0.5, true, 0)).toBe(10.25);
+  });
+});
 
 for (const [kind, newClip] of [["audio", audioClip], ["video", videoClip]] as const) {
   describe(`${kind} preview playback`, () => {
@@ -48,6 +59,16 @@ for (const [kind, newClip] of [["audio", audioClip], ["video", videoClip]] as co
       expect(element.currentTime).toBe(6.5);
       update(9);
       expect(element.pause).toHaveBeenCalledTimes(1);
+    });
+
+    it("seeks backward at a loop boundary even when the clip stays active", () => {
+      const clip = newClip();
+      const { element } = mockMedia(kind);
+      const sync = createPlaybackSync();
+      sync(element, src, clip, getClipSourceTime(clip, 11.75), false);
+      expect(element.currentTime).toBe(8.75);
+      sync(element, src, clip, getClipSourceTime(clip, 5.25), false);
+      expect(element.currentTime).toBe(2.25);
     });
 
     it("seeks a remounted preview element when metadata becomes available", () => {

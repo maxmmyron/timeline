@@ -71,18 +71,20 @@ declare global {
 			outputNode: EditorNode<(args: any) => Record<string, any>>;
 		}
 
-		interface VideoClip extends ClipBase<"video"> {
+		interface VisualTransform {
 			matrix: Matrix;
+			rotation?: number | Automation<"rotation">;
+			lockAspectRatio?: boolean;
 		}
+
+		interface VideoClip extends ClipBase<"video">, VisualTransform {}
 
 		interface AudioClip extends ClipBase<"audio"> {
 			volume: Automation<"volume">;
 			pan: number;
 		}
 
-		interface ImageClip extends ClipBase<"image"> {
-			matrix: Matrix;
-		}
+		interface ImageClip extends ClipBase<"image">, VisualTransform {}
 
 		interface FilterGraph {
 			nodes: Array<EditorNode<(args: any) => Record<string, any>>>;
@@ -145,7 +147,7 @@ declare global {
 			valueBounds: [number, number] | null;
 		}
 
-		type AutomationType = "volume" | "position" | "scale";
+		type AutomationType = "volume" | "position" | "scale" | "rotation";
 
 		type Icon = "Automation" | "BeginningSkip"
 		| "ClipInspector" | "Close" | "EndSkip" | "Export" | "Import"

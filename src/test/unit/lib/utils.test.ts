@@ -1,5 +1,5 @@
 import { scale, scroll, time, timelineWidth, videoClips } from "$lib/stores";
-import { createAutomation, createClip, getClipDuration, getClipEndPos, getClipTrimEdge, getCurrentClips, getLastTimelineClip, getRulerInterval, getTimelineEnd, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
+import { createAutomation, createClip, fitTimelineToProject, getClipDuration, getClipEndPos, getClipTrimEdge, getCurrentClips, getLastTimelineClip, getRulerInterval, getTimelineEnd, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -50,6 +50,15 @@ describe("timeline navigation", () => {
     expect(get(scroll)).toBe(800);
     updateScrubberAndScroll(9);
     expect(get(scroll)).toBe(800);
+  });
+
+  it("fits even a long project without changing the playhead", () => {
+    time.set(75);
+    scroll.set(1000);
+    fitTimelineToProject(3600);
+    expect(get(scale) * 100 * 3600).toBeCloseTo(384);
+    expect(get(scroll)).toBe(0);
+    expect(get(time)).toBe(75);
   });
 
   it("keeps the visible playhead in place while zooming", () => {
@@ -188,19 +197,29 @@ describe("createAutomation", () => {
 });
 
 describe("lerpAutomation", () => {
+  it("uses clip-relative seconds, applies the automation offset, and interpolates from nonzero values", () => {
+    const automation = createAutomation("position", 8);
+    automation.offset = 2;
+    automation.curves = [[0, 100], [0.5, 200], [1, 250]];
+    expect(lerpAutomation(automation, 5, 6)).toBe(100);
+    expect(lerpAutomation(automation, 5, 9)).toBe(150);
+    expect(lerpAutomation(automation, 5, 11)).toBe(200);
+    expect(lerpAutomation(automation, 5, 15)).toBe(250);
+  });
   it("returns the first value if the time is before the first automation point", () => {
     const automation = createAutomation("scale", 10);
     automation.curves[0] = [0, 1];
-    automation.curves[1] = [10, 2];
+    automation.curves[1] = [1, 2];
 
 
     expect(lerpAutomation(automation, 0, -1)).toBe(1);
   });
 
-  it("returns the last value if the time is after the last automation point", () => {
+  it("returns the last value if the time is at or after the final key", () => {
     const automation = createAutomation("scale", 10);
     automation.curves[0] = [0, 1];
-    automation.curves[1] = [10, 2];
+    automation.curves[1] = [1, 2];
+    expect(lerpAutomation(automation, 0, 10)).toBe(2);
 
     expect(lerpAutomation(automation, 0, 11)).toBe(2);
   });
@@ -208,7 +227,7 @@ describe("lerpAutomation", () => {
   it("lerps between two automation points", () => {
     const automation = createAutomation("scale", 10);
     automation.curves[0] = [0, 0];
-    automation.curves[1] = [10, 1];
+    automation.curves[1] = [1, 1];
 
     expect(lerpAutomation(automation, 0, 5)).toBe(0.5);
   });

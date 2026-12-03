@@ -18,15 +18,12 @@ export const scaleFactor = derived(scale, $scale => 100 * $scale);
 export const timelineWidth = writable(0);
 
 export const time = writable(0);
+export const openTransformAutomation = writable<string | null>(null);
+export const recordTransformDrags = writable(true);
 
 export const videoClips: Writable<(App.VideoClip | App.ImageClip)[]> = writable([]);
 export const audioClips: Writable<App.AudioClip[]> = writable([]);
 
-/**
- * The scaling of the video player relative to its native resolution. This is used to scale
- * each video's matrix values.
- */
-export const playerScale = writable(1);
 
 /**
  * The resolution of the player as inputted by the user. This is rounded to the
@@ -49,6 +46,7 @@ export const scroll = writable(0);
  * Whether or not playback is currently paused
  */
 export const paused = writable(true);
+export const loopPlayback = writable(false);
 
 export const exportPercentage = writable(0);
 

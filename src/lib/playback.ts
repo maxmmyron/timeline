@@ -4,12 +4,18 @@ export function getClipSourceTime(clip: App.Clip, timelineTime: number): number 
   return clip.start + (timelineTime - clip.offset);
 }
 
+export function advancePlaybackTime(time: number, delta: number, loop: boolean, projectEnd: number) {
+  const next = time + delta;
+  return loop && projectEnd > 0 && next >= projectEnd ? next % projectEnd : next;
+}
+
 export function createPlaybackSync() {
   let previousElement: HTMLMediaElement | undefined;
   let previousSource: string | undefined;
   let previousOffset: number;
   let previousStart: number;
   let previousEnd: number;
+  let previousTime: number | null = null;
   let wasActive = false;
   let wasPaused = true;
 
@@ -27,7 +33,8 @@ export function createPlaybackSync() {
     if (element.readyState < 1) return;
 
     const { offset, start, end } = clip;
-    const resync = metadataLoaded || element !== previousElement || src !== previousSource ||
+    const rewound = sourceTime !== null && previousTime !== null && sourceTime < previousTime;
+    const resync = rewound || metadataLoaded || element !== previousElement || src !== previousSource ||
       !wasActive || wasPaused !== paused || previousOffset !== offset ||
       previousStart !== start || previousEnd !== end;
 
@@ -36,6 +43,7 @@ export function createPlaybackSync() {
     previousOffset = offset;
     previousStart = start;
     previousEnd = end;
+    previousTime = sourceTime;
     wasActive = active;
     wasPaused = paused;
 
