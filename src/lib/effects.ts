@@ -37,7 +37,7 @@ export function sampleCurve(points: readonly EffectPoint[], position: number): n
   return points[points.length - 1].y;
 }
 
-export function clipProgress(clip: App.Clip, time: number) {
+export function clipProgress(clip: Pick<App.Clip, "offset" | "start" | "end" | "media">, time: number) {
   const duration = clip.media.duration - clip.start - clip.end;
   return duration > 0 ? unit((time - clip.offset) / duration) : 0;
 }

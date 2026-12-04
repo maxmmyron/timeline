@@ -45,6 +45,12 @@
     Unlink: `<path fill-rule="evenodd" clip-rule="evenodd" d="M6.77621 8.9194L5.15458 10.541C3.96464 11.731 3.96464 13.6602 5.15458 14.8502C6.34452 16.0401 8.2738 16.0401 9.46374 14.8502L11.0854 13.2286L10.0247 12.1679L8.40308 13.7895C7.79893 14.3937 6.8194 14.3937 6.21524 13.7895C5.61108 13.1854 5.61109 12.2058 6.21524 11.6017L7.83687 9.98006L6.77621 8.9194Z" fill="currentColor"/>
 <path fill-rule="evenodd" clip-rule="evenodd" d="M13.2343 11.0797L14.8502 9.46374C16.0401 8.2738 16.0401 6.34452 14.8502 5.15458C13.6602 3.96464 11.731 3.96463 10.541 5.15458L8.38644 7.30916C8.38421 7.31138 8.38199 7.31361 8.37978 7.31584L8.92511 6.77051L9.98576 7.83116L11.6017 6.21524C12.2058 5.61108 13.1854 5.61108 13.7895 6.21524C14.3937 6.81939 14.3937 7.79892 13.7895 8.40308L12.1736 10.019L13.2343 11.0797ZM8.38 11.6119C8.38214 11.614 8.38429 11.6162 8.38644 11.6183C8.38859 11.6205 8.39074 11.6226 8.3929 11.6248L8.38 11.6119Z" fill="currentColor"/>
 <path d="M14.5729 14.5729L5.43183 5.43183" stroke="currentColor" stroke-width="1.5"/>`,
+    Eye: `<path d="M2 10c2.4-3.5 5-5 8-5s5.6 1.5 8 5c-2.4 3.5-5 5-8 5s-5.6-1.5-8-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2" stroke="currentColor" stroke-width="1.5"/>`,
+    EyeOff: `<path d="M3 3l14 14M3.5 7.8 2 10c2.4 3.5 5 5 8 5 1 0 2-.2 3-.6M7 5.6c1-.4 2-.6 3-.6 3 0 5.6 1.5 8 5l-1.5 2.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
+    Speaker: `<path d="M3 8h3l4-3v10l-4-3H3ZM13 7a4 4 0 0 1 0 6m2.5-8a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    SpeakerOff: `<path d="M3 8h3l4-3v10l-4-3H3Zm10 0 4 4m0-4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    Lock: `<rect x="4.5" y="9" width="11" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6a3 3 0 0 1 6 0v3m-3 3v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
+    Unlock: `<rect x="4.5" y="9" width="11" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6a3 3 0 0 1 5.7-1.3M10 12v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
     ZoomIn: `<path d="M10 7L10 13" stroke="currentColor" stroke-width="1.5"/>
 <path d="M7 10H13" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="10" cy="10" r="6.25" stroke="currentColor" stroke-width="1.5"/>

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { audioClips, openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, videoClips } from "$lib/stores";
+  import { openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, timelineTracks, videoClips } from "$lib/stores";
   import { getClipSourceTime } from "$lib/playback";
   import { lerpAutomation } from "$lib/utils";
   import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, type Box, type Corner, type Guide } from "$lib/preview-transform";
   import { editTransform, rotationTrack, sampleRotation, shouldRecordTransform } from "$lib/transform-automation";
   import Icon from "./Icon.svelte";
-  import TimelineMedia from "./TimelineMedia.svelte";
+  import TimelineLayers from "./TimelineLayers.svelte";
+  import { clipsOnEnabledTracks, isTrackLocked } from "$lib/timeline-tracks";
   import { clampPreviewPan, wheelPreview, type PreviewCamera } from "$lib/preview-camera";
 
   const corners = ["nw", "ne", "sw", "se"] as const;
@@ -33,12 +34,13 @@
   $: fittedFrame = { width: width * fitScale, height: height * fitScale };
   $: view = clampPreviewPan(camera, viewportSize, fittedFrame);
   $: scale = fitScale * view.zoom;
-  $: active = $videoClips.find((clip) => clip.uuid === $selected?.[0] && getClipSourceTime(clip, $time) !== null);
+  $: visibleClips = clipsOnEnabledTracks($videoClips, $timelineTracks);
+  $: active = visibleClips.find((clip) => clip.uuid === $selected?.[0] && !isTrackLocked($timelineTracks, clip.trackId) && getClipSourceTime(clip, $time) !== null);
   $: bounds = active && clipBounds(active, $time, width, height);
   $: rotation = active ? sampleRotation(active, $time) : 0;
   $: recording = active && shouldRecordTransform(active.uuid, $openTransformAutomation, $recordTransformDrags);
   $: aspectLocked = active?.lockAspectRatio ?? true;
-  $: if (drag && drag.target.uuid !== $selected?.[0]) {
+  $: if (drag && (drag.target.uuid !== $selected?.[0] || isTrackLocked($timelineTracks, drag.target.trackId) || !visibleClips.some((clip) => clip.uuid === drag?.target.uuid))) {
     const { pointer } = drag;
     drag = null;
     guides = [];
@@ -63,13 +65,14 @@
     const handle = target.closest<HTMLElement>("[data-corner]");
     const rotate = !!target.closest("[data-rotate]");
     const hit = target.closest<HTMLElement>("[data-preview-clip]")?.dataset.previewClip;
-    const clip = handle || rotate ? active : $videoClips.find((clip) => clip.uuid === hit);
+    const clip = handle || rotate ? active : visibleClips.find((clip) => clip.uuid === hit);
     if (!clip) {
       $selected = null;
       return;
     }
     if (scale <= 0) return;
     $selected = [clip.uuid, clip.type];
+    if (isTrackLocked($timelineTracks, clip.trackId)) return;
     drag = { pointer: event.pointerId, target: clip, corner: handle?.dataset.corner as Corner | undefined, rotate, x: event.clientX, y: event.clientY };
     stage.setPointerCapture(event.pointerId);
   }
@@ -87,11 +90,11 @@
     if (resize && Math.abs(next.height - before.height) > 1e-6) {
       matrix[3] = editTransform(matrix[3], elapsed, lerpAutomation(matrix[3], clip.offset, at) * next.height / before.height, record);
     }
-    videoClips.update((clips) => clips.map((item) => item.uuid === clip.uuid ? { ...item, matrix } : item));
+    updateVisual(clip.uuid, { matrix });
   }
 
   function updateVisual(id: string, changes: Partial<App.VisualTransform>) {
-    videoClips.update((clips) => clips.map((clip) => clip.uuid === id ? { ...clip, ...changes } : clip));
+    videoClips.update((clips) => clips.map((clip) => clip.uuid === id && !isTrackLocked($timelineTracks, clip.trackId) ? { ...clip, ...changes } : clip));
   }
 
   function moveDrag(event: PointerEvent) {
@@ -197,18 +200,14 @@
     on:lostpointercapture={endDrag}
   >
     <div class="absolute inset-0 overflow-hidden">
-      {#if !$videoClips.length}
+      {#if !visibleClips.length}
         <div class="pointer-events-none absolute inset-0 grid place-content-center gap-1 text-center text-zinc-400">
           <span class="tracking-widest">[ NO VIDEO ]</span>
-          <span class="text-[11px]">Add a visual clip to the timeline</span>
+          <span class="text-[11px]">{$videoClips.length ? "All video clips are on hidden tracks" : "Add a visual clip to the timeline"}</span>
         </div>
       {/if}
       <div class="absolute left-0 top-0 isolate origin-top-left" style:width="{width}px" style:height="{height}px" style:transform="scale({scale})">
-        {#each [...$videoClips, ...$audioClips] as clip (clip.uuid)}
-          {#if clip.outputNode}
-            <TimelineMedia {clip} />
-          {/if}
-        {/each}
+        <TimelineLayers />
       </div>
     </div>
 

@@ -8,7 +8,7 @@
   import { deleteSelectedClip } from "$lib/timeline-edits";
   import MediaPanel from "$lib/components/Panel/MediaPanel.svelte";
   import Preview from "$lib/components/Preview.svelte";
-  import PreferencesPanel from "$lib/components/Panel/PreferencesPanel.svelte";
+
   import VolumeMeter from "$lib/components/VolumeMeter.svelte";
   import Panel from "$lib/components/Panel/Panel.svelte";
   import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
@@ -33,13 +33,12 @@
   <MediaPanel />
 </Panel>
 
-<Panel index="02" panels={["Preview", "Export", "Preferences"]} bind:currentPanel>
+<Panel index="02" panels={["Preview", "Export"]} bind:currentPanel>
   {#if currentPanel === "Preview"}
     <Preview />
   {:else if currentPanel === "Export"}
     <ExportPanel />
-  {:else if currentPanel === "Preferences"}
-    <PreferencesPanel />
+
   {/if}
 </Panel>
 

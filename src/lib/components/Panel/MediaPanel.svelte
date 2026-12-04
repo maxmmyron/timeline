@@ -1,13 +1,26 @@
 <script lang="ts">
-  import { audioClips, videoClips, selected, uploaded } from "$lib/stores";
+  import { audioClips, videoClips, selected, timelineTracks, trackTargets, uploaded } from "$lib/stores";
   import { createClip } from "$lib/utils";
   import { createMediaFromFile, releaseMedia } from "$lib/loader";
   import { tick } from "svelte";
   import Icon from "../Icon.svelte";
+  import { isTrackLocked, trackLabel } from "$lib/timeline-tracks";
 
   let uploadInput: HTMLInputElement;
   let dragDepth = 0;
   let announcement = "";
+
+  $: destinations = Object.fromEntries($timelineTracks.map((track) => [track.id, trackLabel(track)]));
+  $: videoTarget = destinations[$trackTargets.video];
+  $: audioTarget = destinations[$trackTargets.audio];
+  $: videoLocked = isTrackLocked($timelineTracks, $trackTargets.video);
+  $: audioLocked = isTrackLocked($timelineTracks, $trackTargets.audio);
+  $: protectedMedia = new Set([...$videoClips, ...$audioClips]
+    .filter((clip) => isTrackLocked($timelineTracks, clip.trackId)).map((clip) => clip.media.uuid));
+
+  function blockedImport(type: App.MediaType, video: boolean, audio: boolean) {
+    return type === "video" ? video || audio : type === "audio" ? audio : video;
+  }
 
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
 
@@ -20,6 +33,7 @@
   }
 
   function addClip(media: App.Media) {
+    if (blockedImport(media.type, videoLocked, audioLocked)) return;
     if (media.type === "video") {
       const video = createClip<"video">(media);
       const audio = createClip<"audio">({ ...media, type: "audio" }, { offset: video.offset });
@@ -36,10 +50,11 @@
       $videoClips = [...$videoClips, clip];
       $selected = [clip.uuid, clip.type];
     }
-    announcement = `Added ${media.title} at the playhead.`;
+    announcement = `Added ${media.title} at the playhead on ${media.type === "video" ? `${videoTarget} and ${audioTarget}` : media.type === "audio" ? audioTarget : videoTarget}.`;
   }
 
   async function removeMedia(entry: (typeof $uploaded)[number]) {
+    if (protectedMedia.has(entry.uuid)) return;
     const usedBy = [...$videoClips, ...$audioClips].filter((clip) => clip.media.uuid === entry.uuid);
     if (usedBy.length && !window.confirm(`Remove ${entry.title} and its ${usedBy.length} timeline ${usedBy.length === 1 ? "clip" : "clips"}?`)) return;
 
@@ -113,12 +128,14 @@
               <p role="status" class="text-xs text-[var(--muted)]">Reading file…</p>
             {:then media}
               <p class="text-xs capitalize text-[var(--muted)]">{media.type}{media.type !== "image" ? ` · ${Number(media.duration.toFixed(2))} s` : ""}</p>
-              <button type="button" class="editor-control mt-1.5 px-2 py-0.5 text-xs" on:click={() => addClip(media)}>Add at playhead</button>
+              {@const blocked = blockedImport(media.type, videoLocked, audioLocked)}
+              <button type="button" class="editor-control mt-1.5 px-2 py-0.5 text-xs disabled:opacity-50" disabled={blocked} title={blocked ? "Choose an unlocked target track first" : undefined} on:click={() => addClip(media)}>Add at playhead</button>
+              <span class="text-[10px] text-[var(--muted)]" title="Target tracks">{media.type === "video" ? `${videoTarget}/${audioTarget}` : media.type === "audio" ? audioTarget : videoTarget}{blocked ? " · locked" : ""}</span>
             {:catch error}
               <p role="status" class="text-xs text-[var(--danger)]">{error instanceof Error ? error.message : "Could not import this file."}</p>
             {/await}
           </div>
-          <button type="button" class="editor-control h-6 w-6 shrink-0" aria-label={`Remove ${entry.title}`} on:click={() => removeMedia(entry)}>×</button>
+          <button type="button" class="editor-control h-6 w-6 shrink-0 disabled:opacity-50" disabled={protectedMedia.has(entry.uuid)} title={protectedMedia.has(entry.uuid) ? "This source is used on a locked track" : undefined} aria-label={`Remove ${entry.title}`} on:click={() => removeMedia(entry)}>×</button>
         </li>
       {/each}
     </ul>

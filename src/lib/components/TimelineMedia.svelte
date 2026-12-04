@@ -1,13 +1,14 @@
 <script lang="ts">
   import { aCtx, paused, time, volumeMultiplier } from "$lib/stores";
   import { rightChannelAnalyzer, leftChannelAnalyzer } from "$lib/components/VolumeMeter.svelte";
-  import { createPlaybackSync, getClipSourceTime } from "$lib/playback";
-  import { clipProgress, createAudioEffects, sampleEffects, videoFilter } from "$lib/effects";
-  import { lerpAutomation } from "$lib/utils";
-  import { sampleRotation } from "$lib/transform-automation";
+  import { createPlaybackSync } from "$lib/playback";
+  import { createAudioEffects, videoFilter } from "$lib/effects";
+  import { sampleClipFrame } from "$lib/clip-frame";
   import { afterUpdate, onMount } from "svelte";
 
   export let clip: App.Clip;
+  export let layer: number;
+  export let locked: boolean;
 
   let element: HTMLMediaElement | undefined;
   let gainNode: GainNode | undefined;
@@ -17,30 +18,23 @@
   const sync = createPlaybackSync();
   $: output = clip.outputNode.outputs;
   $: src = typeof $output.src === "string" && $output.src ? $output.src : undefined;
-  $: sourceTime = getClipSourceTime(clip, $time);
+  $: sample = sampleClipFrame(clip, $time, $volumeMultiplier);
+  $: sourceTime = sample?.sourceTime ?? null;
   $: visible = !!src && sourceTime !== null;
-  $: effects = sampleEffects(clip.effects ?? [], clipProgress(clip, $time));
+  $: effects = sample?.effects ?? [];
   $: filter = clip.type === "audio" ? undefined : videoFilter(effects, clip.uuid);
   $: audioEffects?.update(effects);
 
   afterUpdate(() => sync(element, src, clip, sourceTime, $paused));
   const onMetadata = () => sync(element, src, clip, sourceTime, $paused, true);
 
-  $: if (clip.type === "audio" && gainNode)
-    gainNode.gain.value = lerpAutomation(clip.volume, clip.offset, $time) * $volumeMultiplier;
-  $: if (clip.type === "audio" && panNode) panNode.pan.value = clip.pan;
-
-  let scaleX: number, scaleY: number, translateX: number, translateY: number;
-  $: rotation = clip.type === "audio" ? 0 : sampleRotation(clip, $time);
-
-  $: if (clip.type !== "audio")
-    scaleX = lerpAutomation(clip.matrix[0], clip.offset, $time);
-  $: if (clip.type !== "audio")
-    scaleY = lerpAutomation(clip.matrix[3], clip.offset, $time);
-  $: if (clip.type !== "audio")
-    translateX = lerpAutomation(clip.matrix[4], clip.offset, $time);
-  $: if (clip.type !== "audio")
-    translateY = lerpAutomation(clip.matrix[5], clip.offset, $time);
+  $: if (sample?.kind === "audio" && gainNode && panNode) {
+    gainNode.gain.value = sample.gain;
+    panNode.pan.value = sample.pan;
+  }
+  $: transform = sample?.kind === "visual"
+    ? `translate(-50%, -50%) translate(${sample.x}px, ${sample.y}px) rotate(${sample.rotation}deg) scale(${sample.scaleX}, ${sample.scaleY})`
+    : undefined;
 
 
   onMount(() => {
@@ -89,7 +83,8 @@
 
 {#if clip.type === "video"}
   <video
-    class="absolute top-1/2 left-1/2 max-w-none cursor-move select-none"
+    class="absolute top-1/2 left-1/2 max-w-none select-none"
+    class:cursor-move={!locked}
     data-preview-clip={clip.uuid}
     draggable="false"
     {src}
@@ -99,8 +94,8 @@
     style:width="{clip.media.dimensions[0]}px"
     style:height="{clip.media.dimensions[1]}px"
     style:filter
-    style:transform="translate(-50%, -50%) translate({translateX}px, {translateY}px) rotate({rotation}deg) scale({scaleX}, {scaleY})"
-    style:z-index={clip.timelineZ}
+    style:transform
+    style:z-index={layer}
     class:hidden={!visible}
     preload="auto"
     muted
@@ -109,7 +104,8 @@
   </video>
 {:else if clip.type === "image"}
   <img
-    class="absolute top-1/2 left-1/2 max-w-none cursor-move select-none"
+    class="absolute top-1/2 left-1/2 max-w-none select-none"
+    class:cursor-move={!locked}
     data-preview-clip={clip.uuid}
     draggable="false"
     {src}
@@ -118,8 +114,8 @@
     style:width="{clip.media.dimensions[0]}px"
     style:height="{clip.media.dimensions[1]}px"
     style:filter
-    style:transform="translate(-50%, -50%) translate({translateX}px, {translateY}px) rotate({rotation}deg) scale({scaleX}, {scaleY})"
-    style:z-index={clip.timelineZ}
+    style:transform
+    style:z-index={layer}
     class:hidden={!visible}
   />
 {:else if clip.type === "audio"}

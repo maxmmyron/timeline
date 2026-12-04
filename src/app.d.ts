@@ -62,6 +62,7 @@ declare global {
 			 * The number of seconds from the end of the media that the clip will stop playing at
 			 */
 			end: number;
+			trackId: string;
 			timelineZ: number;
 			effects?: import("$lib/effects").ClipEffect[];
 			filterGraph: App.FilterGraph;
@@ -152,7 +153,8 @@ declare global {
 		type Icon = "Automation" | "BeginningSkip"
 		| "ClipInspector" | "Close" | "EndSkip" | "Export" | "Import"
 		| "Link" | "MediaPool" | "Pause" | "Play" | "Pointer"
-		| "Reset" | "SplitClip" |  "Unlink" | "ZoomIn" | "ZoomOut";
+		| "Reset" | "SplitClip" | "Unlink" | "ZoomIn" | "ZoomOut"
+		| "Eye" | "EyeOff" | "Speaker" | "SpeakerOff" | "Lock" | "Unlock";
 
 		type ConnectNodes = <T extends (...args: any) => [any, any], U extends (...args: any) => [any, any], K extends keyof ReturnType<T>>(outName: K, inNode: U, inName: keyof PickByType<Parameters<U>[0], ReturnType<T>[K][0]>) => boolean;
 	}

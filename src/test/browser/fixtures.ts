@@ -1,0 +1,648 @@
+import "../../app.pcss";
+import { tick } from "svelte";
+import TimelineLayers from "$lib/components/TimelineLayers.svelte";
+import Timeline from "$lib/components/Timeline/Timeline.svelte";
+import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
+import { get } from "svelte/store";
+import { audioClips, exportSettings, paused, pointerMode, res, scale, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
+import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
+import { moveClipToTrack } from "$lib/track-edits";
+import { createAutomation, createClip } from "$lib/utils";
+import { createEffect, type EffectKind } from "$lib/effects";
+import { EXPORT_FPS, planExport } from "$lib/export-plan";
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from "$lib/export-settings";
+import { makeDocumentCanvas, makeVideoPainter } from "$lib/export-painter";
+import { sampleClipFrame } from "$lib/clip-frame";
+import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, EncodedPacketSink, Input, Output, VideoSampleSink, WebMOutputFormat, canEncodeAudio, canEncodeVideo } from "mediabunny";
+
+const width = 128;
+const height = 96;
+const surface = document.querySelector<HTMLElement>("#surface")!;
+const controls = document.querySelector<HTMLElement>("#controls")!;
+const red = "#d04030";
+const blue = "#3060d0";
+const green = "#20d060";
+let instances: { $destroy(): void }[] = [];
+let urls: string[] = [];
+let effectScene = false;
+let previousExport: Blob | undefined;
+
+function canvas(w = width, h = height) {
+  const node = document.createElement("canvas");
+  node.width = w;
+  node.height = h;
+  return node.getContext("2d", { willReadFrequently: true })!;
+}
+
+function png(pixels: CanvasRenderingContext2D) {
+  return pixels.canvas.toDataURL("image/png").split(",")[1];
+}
+
+function pixels(color: string, w = width, h = height) {
+  const ctx = canvas(w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, w, h);
+  return ctx;
+}
+
+function url(blob: Blob) {
+  const src = URL.createObjectURL(blob);
+  urls.push(src);
+  return src;
+}
+
+async function still(color: string, w: number, h: number, offset: number, duration: number, paint?: (ctx: CanvasRenderingContext2D) => void) {
+  const ctx = pixels(color, w, h);
+  paint?.(ctx);
+  const blob = await new Promise<Blob>((resolve, reject) => ctx.canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not build fixture PNG"))));
+  return createClip<"image">({ type: "image", title: color, uuid: color, dimensions: [w, h], duration, videoSrc: url(blob) }, { offset });
+}
+
+function constantEffect(kind: EffectKind, amount: number, enabled = true) {
+  return { ...createEffect(kind), enabled, points: [{ x: 0, y: amount }, { x: 1, y: amount }] };
+}
+
+async function scene(effects: boolean | "distort" | "blur-distort") {
+  for (const component of instances) component.$destroy();
+  for (const src of urls) URL.revokeObjectURL(src);
+  instances = [];
+  urls = [];
+  effectScene = effects === true;
+  previousExport = undefined;
+  paused.set(true);
+  time.set(0.9);
+  res.set([width, height]);
+  exportSettings.set({ ...DEFAULT_EXPORT_SETTINGS });
+  volumeMultiplier.set(1);
+  audioClips.set([]);
+  videoClips.set([]);
+  selected.set(null);
+  timelineTracks.set([...DEFAULT_TRACKS]);
+  trackTargets.set({ ...DEFAULT_TRACK_TARGETS });
+
+  const back = await still(red, width, height, 0.2, 1.2);
+  const patterned = typeof effects === "string";
+  const front = patterned ? await still(green, 64, 48, 0.4, 1.2, (ctx) => {
+    ctx.fillStyle = blue;
+    ctx.fillRect(0, 4, 26, 20);
+    ctx.clearRect(32, 20, 16, 18);
+    ctx.fillStyle = "white";
+    ctx.fillRect(47, 2, 14, 40);
+  }) : effects ? await still(green, 48, 32, 0.4, 1.2) : await still(blue, 64, 48, 0.4, 1.5);
+  back.timelineZ = 1;
+  front.timelineZ = 2;
+  if (patterned) {
+    const distortion = createEffect("distort");
+    distortion.points = [{ x: 0, y: 0 }, { x: 1, y: 0.9 }];
+    front.effects = effects === "blur-distort" ? [constantEffect("blur", 0.3), distortion] : [distortion];
+    front.matrix[4].staticVal = 4;
+    front.rotation = 90;
+  } else if (effects) {
+    front.effects = [constantEffect("blur", 0.5), constantEffect("fade-in", 0.5), constantEffect("fade-out", 0, false)];
+  } else {
+    front.start = 0.15;
+    front.end = 0.15;
+    front.matrix[0].staticVal = 0.5;
+    front.matrix[4] = createAutomation<"position">("position", 1, { initial: 0 });
+    front.matrix[4].curves = [[0, 0], [1, 32]];
+    front.matrix[5].staticVal = -8;
+    front.rotation = 90;
+  }
+  // Intentionally pass the higher layer first: z-order, not array order, should win.
+  videoClips.set([front, back]);
+  instances.push(new TimelineLayers({ target: surface }));
+  await tick();
+  await Promise.all(Array.from(surface.querySelectorAll("img"), (image) => image.decode()));
+}
+
+async function trackScene() {
+  await scene(false);
+  pointerMode.set("select");
+  scale.set(1);
+  scroll.set(0);
+  const area = document.createElement("div");
+  area.style.cssText = "display:flex;height:260px";
+  controls.before(area);
+  const timeline = new Timeline({ target: area });
+  instances.push({ $destroy() { timeline.$destroy(); area.remove(); } });
+  clickTrackControl("Add video track");
+  clickTrackControl("Add audio track");
+  await tick();
+  await Promise.allSettled(area.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  if (get(timelineTracks).map(({ kind }) => kind).join() !== "video,video,audio,audio") throw new Error("Add-track controls did not create typed lanes");
+  return trackDragPoints("video");
+}
+
+function clickTrackControl(label: string) {
+  const control = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!control || control.disabled) throw new Error(`Track control unavailable: ${label}`);
+  control.click();
+}
+
+function trackDragPoints(to: "video" | "audio") {
+  const clip = document.querySelector<HTMLElement>(`[data-timeline-clip][title="${red}"]`)!;
+  const track = get(trackTargets)[to];
+  const lane = document.querySelector<HTMLElement>(`[data-track-lane="${track}"]`)!;
+  const clipRect = clip.getBoundingClientRect();
+  const laneRect = lane.getBoundingClientRect();
+  const x = Math.round(clipRect.left + 12);
+  return { from: { x, y: Math.round(clipRect.top + clipRect.height / 2) }, to: { x, y: Math.round(laneRect.top + laneRect.height / 2) } };
+}
+
+function assertTrackMove() {
+  const back = get(videoClips).find((clip) => clip.media.title === red)!;
+  if (back.trackId !== get(trackTargets).video || back.offset !== 0.2 || get(selected)?.[0] !== back.uuid) {
+    throw new Error(`Clip drag ended on ${back.trackId} at ${back.offset}s; selected: ${get(selected)?.[0] === back.uuid}`);
+  }
+  return png(pixels(red));
+}
+
+function controlCenter(label: string) {
+  const rect = document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.getBoundingClientRect();
+  return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+}
+
+function assertTrackOrder(expected: string) {
+  if (get(timelineTracks).map(({ number }) => number).join() !== expected) throw new Error(`Unexpected track order: expected ${expected}`);
+}
+
+async function reorderAudioWithKeys() {
+  const grip = document.querySelector<HTMLButtonElement>('button[aria-label="Reorder A2"]')!;
+  grip.focus();
+  grip.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+  await tick();
+  if (document.activeElement !== grip) throw new Error("Grip lost focus after keyboard reorder");
+}
+
+async function removeVisibility() {
+  const remove = document.querySelector<HTMLElement>('button[aria-label="Remove V2"]')!;
+  await Promise.allSettled(remove.getAnimations().map((animation) => animation.finished));
+  return Number(getComputedStyle(remove).opacity);
+}
+
+async function removeFixtureTrack() {
+  clickTrackControl("Remove V2");
+  await tick();
+  const clips = get(videoClips);
+  if (clips.length !== 2 || clips.some((clip) => clip.trackId !== DEFAULT_TRACK_TARGETS.video) || get(trackTargets).video !== DEFAULT_TRACK_TARGETS.video) {
+    throw new Error("Track removal did not rehome clips and reset the target");
+  }
+}
+
+async function trackOutputScene() {
+  await trackScene();
+  const [front] = get(videoClips);
+  moveClipToTrack(front, get(trackTargets).video);
+  const low = tone("low", 440, -1);
+  low.trackId = DEFAULT_TRACK_TARGETS.audio;
+  audioClips.set([low, tone("high", 660, 1)]);
+  await tick();
+  const rect = document.querySelector<HTMLElement>(`[data-timeline-clip][title="${blue}"]`)!.getBoundingClientRect();
+  const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+  return { lockedDrag: { from: { x, y }, to: { x: x + 40, y } }, red: png(pixels(red)), black: png(pixels("black")) };
+}
+
+function assertLockedClip() {
+  const clip = get(videoClips).find(({ media }) => media.title === blue)!;
+  if (clip.offset !== 0.4 || clip.trackId !== get(trackTargets).video) throw new Error("Dragging edited a locked clip");
+}
+
+function previewAudioTracks() {
+  const present = new Set(Array.from(surface.querySelectorAll("audio"), (audio) => audio.title));
+  return get(audioClips).filter((clip) => present.has(clip.uuid)).map((clip) => clip.media.title);
+}
+
+async function renderTrackStates(expectAudio: boolean) {
+  const before = instances.length;
+  let blob: Blob;
+  try { blob = await exportVideo(false, "worker"); }
+  finally { for (const panel of instances.splice(before)) panel.$destroy(); }
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  try {
+    const video = await input.getPrimaryVideoTrack();
+    if (!video) throw new Error("Missing video stream");
+    const audio = await input.getPrimaryAudioTrack();
+    if (!!audio !== expectAudio) throw new Error("Unexpected audio track presence in export");
+    let frames = 0;
+    for await (const _packet of new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })) frames++;
+    if (frames !== 48) throw new Error(`Track toggles changed timeline duration: ${frames} frames instead of 48`);
+  } finally { input.dispose(); }
+  if (expectAudio) {
+    const decoded = await new OfflineAudioContext(2, 48_000, 48_000).decodeAudioData(await blob.arrayBuffer());
+    const peak = (channel: number) => decoded.getChannelData(channel).subarray(24_000, 48_000).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+    if (peak(0) < 0.07 || peak(1) > 0.02) throw new Error("The muted audio track leaked or the unmuted track was lost");
+  }
+  return (await decodeFrames(blob, [0.9], false))[0];
+}
+
+async function prepareTrackSweep() {
+  for (let i = 0; i < 3; i++) clickTrackControl("Add video track");
+  await tick();
+  return { from: controlCenter("Reorder V4"), to: controlCenter("Reorder V1") };
+}
+
+async function checkTrackScrolling() {
+  const region = document.querySelector<HTMLElement>('[aria-label="Timeline tracks"]')!;
+  for (let i = 0; i < 5; i++) clickTrackControl("Add audio track");
+  await tick();
+  const last = region.querySelector<HTMLElement>(`[data-track-row="${get(trackTargets).audio}"]`)!;
+  const header = region.querySelector<HTMLElement>('[aria-label="Add audio track"]')!;
+  const bounds = region.getBoundingClientRect();
+  if (region.scrollTop <= 0 || last.getBoundingClientRect().bottom > bounds.bottom + 1 || header.getBoundingClientRect().top < bounds.top) {
+    throw new Error("New tracks did not scroll into view with the ruler controls pinned");
+  }
+}
+
+async function previewAt(at: number) {
+  time.set(at);
+  await tick();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
+
+function expected(at: number) {
+  const ctx = pixels(at >= 0.2 && at < 1.4 ? red : "black");
+  if (at >= 0.4 && at < 1.6) {
+    if (effectScene) {
+      ctx.filter = "blur(6px)";
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = green;
+      ctx.fillRect(40, 32, 48, 32);
+    } else {
+      const x = 64 + Math.round(Math.min(1, (at - 0.4)) * 32) - 24;
+      ctx.fillStyle = blue;
+      ctx.fillRect(x, 24, 48, 32);
+    }
+  }
+  return png(ctx);
+}
+
+function tone(id: string, hz: number, pan: number) {
+  const sampleRate = 8000;
+  const wav = new ArrayBuffer(44 + sampleRate * 2);
+  const data = new DataView(wav);
+  const tag = (at: number, value: string) => Array.from(value).forEach((letter, index) => data.setUint8(at + index, letter.charCodeAt(0)));
+  tag(0, "RIFF"); data.setUint32(4, wav.byteLength - 8, true);
+  tag(8, "WAVEfmt "); data.setUint32(16, 16, true);
+  data.setUint16(20, 1, true); data.setUint16(22, 1, true);
+  data.setUint32(24, sampleRate, true); data.setUint32(28, sampleRate * 2, true);
+  data.setUint16(32, 2, true); data.setUint16(34, 16, true);
+  tag(36, "data"); data.setUint32(40, wav.byteLength - 44, true);
+  for (let i = 0; i < sampleRate; i++) data.setInt16(44 + i * 2, Math.sin(i / sampleRate * hz * 2 * Math.PI) * 12_000, true);
+  const clip = createClip<"audio">({ type: "audio", title: id, uuid: id, duration: 1, audioSrc: url(new Blob([wav], { type: "audio/wav" })) }, { offset: 0.3, start: 0.1, end: 0.1 });
+  clip.pan = pan;
+  clip.volume.staticVal = pan < 0 ? 0.5 : 1;
+  clip.effects = [constantEffect("bitcrush", 0.6), createEffect("fade-in")];
+  return clip;
+}
+
+function find<T extends Element>(query: () => T | null, description: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const inspect = () => {
+      const result = query();
+      if (result) { finish(); resolve(result); }
+      else if (controls.querySelector('[role="alert"]')) {
+        const error = controls.querySelector('[role="alert"]')?.textContent;
+        finish(); reject(new Error(error ?? "Export failed"));
+      }
+    };
+    const observer = new MutationObserver(inspect);
+    const timeout = setTimeout(() => { finish(); reject(new Error(`Timed out waiting for ${description}: ${controls.textContent?.trim()}`)); }, 20_000);
+    const finish = () => { clearTimeout(timeout); observer.disconnect(); };
+    observer.observe(controls, { childList: true, attributes: true, characterData: true, subtree: true });
+    inspect();
+  });
+}
+
+function button(title: string) {
+  return Array.from(controls.querySelectorAll("button")).find((item) => item.textContent?.trim() === title)!;
+}
+
+type Backend = "worker" | "document";
+
+async function exportVideo(mixAudio: boolean, backend?: Backend, settings?: Partial<ExportSettings>) {
+  const NativeWorker = window.Worker;
+  let started = 0, previews = 0;
+  window.Worker = class extends NativeWorker {
+    constructor(script: string | URL, options?: WorkerOptions) {
+      super(script, options);
+      this.addEventListener("message", ({ data }) => {
+        if (data.type === "ready") started++;
+        if (data.type === "preview") previews++;
+      });
+    }
+  };
+  try {
+    const blob = await downloadVideo(mixAudio, settings);
+    if (backend === "worker" && (started !== 1 || previews === 0)) throw new Error(`Expected worker rendering with previews, got ${started} worker starts and ${previews} previews`);
+    if (backend === "document" && started !== 0) throw new Error("Expected rendering on the document thread");
+    return blob;
+  } finally {
+    window.Worker = NativeWorker;
+  }
+}
+
+function setNumber(name: "fps" | "width", value: number) {
+  const input = controls.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  input.value = String(value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function checkOutputControls() {
+  await scene(false);
+  const root = document.documentElement;
+  const theme = root.dataset.theme;
+  controls.style.width = "320px";
+  let panel = new ExportPanel({ target: controls });
+  try {
+    for (const mode of ["dark", "light"]) {
+      root.dataset.theme = mode;
+      await tick();
+      const section = controls.querySelector<HTMLElement>('section[aria-label="Export project"]')!;
+      if (section.scrollWidth > section.clientWidth) throw new Error(`Export panel overflows at 320 px in ${mode} mode`);
+    }
+    setNumber("width", width + 1);
+    await tick();
+    if (!button("Export video").disabled || get(res)[0] !== width) throw new Error("Invalid width was accepted");
+    setNumber("width", width + 16);
+    setNumber("fps", 0);
+    await tick();
+    if (!button("Export video").disabled || get(res)[0] !== width + 16) throw new Error("Output controls did not validate and commit independently");
+    setNumber("fps", 48);
+    await tick();
+    if (button("Export video").disabled) throw new Error("Valid output settings disabled export");
+    panel.$destroy();
+    panel = new ExportPanel({ target: controls });
+    if (controls.querySelector<HTMLInputElement>('input[name="fps"]')!.valueAsNumber !== 48) throw new Error("Frame rate did not survive switching panes");
+  } finally {
+    panel.$destroy();
+    controls.style.removeProperty("width");
+    if (theme === undefined) delete root.dataset.theme;
+    else root.dataset.theme = theme;
+  }
+}
+
+async function downloadVideo(mixAudio: boolean, settings: Partial<ExportSettings> = {}) {
+  if (mixAudio) {
+    const low = tone("low", 440, -1);
+    const high = tone("high", 660, 1);
+    low.trackId = get(timelineTracks).find((track) => track.kind === "audio" && track.id !== high.trackId)?.id ?? high.trackId;
+    audioClips.set([low, high]);
+  }
+  instances.push(new ExportPanel({ target: controls }));
+  if (settings.format !== undefined) {
+    const format = controls.querySelector<HTMLSelectElement>('select[name="format"]')!;
+    format.value = settings.format;
+    format.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  if (settings.fps !== undefined) setNumber("fps", settings.fps);
+  if (settings.interpolate !== undefined) {
+    const blend = controls.querySelector<HTMLInputElement>('input[name="interpolate"]')!;
+    if (blend.checked !== settings.interpolate) blend.click();
+  }
+  await tick();
+  const start = button("Export video");
+  if (start.disabled) throw new Error(`Export unexpectedly disabled: ${controls.textContent?.trim()}`);
+  start.click();
+  const download = await find(() => controls.querySelector<HTMLAnchorElement>("a[download]"), "the download link");
+  const speed = controls.querySelector('[aria-label="Export speed"]')?.textContent?.trim();
+  if (!speed || !/^\d+\.\d{2}×$/.test(speed) || Number.parseFloat(speed) <= 0) throw new Error(`No export speed readout: ${speed}`);
+  return (await fetch(download.href)).blob();
+}
+
+function mediaEvent(media: HTMLMediaElement, name: string) {
+  return new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => { cleanup(); reject(new Error(`Timed out waiting for ${name}`)); }, 5000);
+    const cleanup = () => { clearTimeout(timeout); media.removeEventListener(name, success); media.removeEventListener("error", fail); };
+    const success = () => { cleanup(); resolve(); };
+    const fail = () => { cleanup(); reject(new Error(media.error?.message ?? `Could not ${name}`)); };
+    media.addEventListener(name, success);
+    media.addEventListener("error", fail);
+  });
+}
+
+async function renderFrames(times: number[], mixAudio: boolean, backend?: Backend) {
+  const blob = await exportVideo(mixAudio, backend);
+  previousExport = blob;
+  return decodeFrames(blob, times, mixAudio);
+}
+
+async function compositedStill(at: number) {
+  const ctx = canvas();
+  const painter = makeVideoPainter(makeDocumentCanvas);
+  painter.clear(ctx);
+  try {
+    for (const item of planExport(get(videoClips), width, height, 1, undefined, get(timelineTracks)).clips) {
+      const sample = sampleClipFrame(item.clip, at, 1);
+      if (sample?.kind !== "visual") continue;
+      const image = await createImageBitmap(await (await fetch(item.src)).blob());
+      try { painter.paint(ctx, item, sample, image); } finally { image.close(); }
+    }
+    return png(ctx);
+  } finally { painter.dispose(); }
+}
+
+async function renderTrimmedVideo() {
+  if (!previousExport) throw new Error("Render the source fixture before trimming it");
+  for (const instance of instances) instance.$destroy();
+  instances = [];
+  const src = url(previousExport);
+  const clip = createClip<"video">({ type: "video", title: "Encoded trim fixture", uuid: "encoded", videoSrc: src, audioSrc: src, dimensions: [width, height], duration: 1.6 }, { offset: 0.2, start: 0.65, end: 0.1 });
+  audioClips.set([]);
+  videoClips.set([clip]);
+  return decodeFrames(await exportVideo(false), [0.1, 0.45], false);
+}
+
+async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
+  await scene(false);
+  const source = canvas(24, 24);
+  const target = new BufferTarget();
+  const output = new Output({ target, format: new WebMOutputFormat() });
+  const track = new CanvasSource(source.canvas, { codec: "vp8", bitrate: 1_000_000, latencyMode: "quality" });
+  output.addVideoTrack(track, { frameRate: 10 });
+  await output.start();
+  const colors = [green, blue, "white"];
+  for (const [index, color] of colors.entries()) {
+    source.fillStyle = color;
+    source.fillRect(0, 0, 24, 24);
+    await track.add(index / 10, 0.1);
+  }
+  await output.finalize();
+  const src = url(new Blob([target.buffer!], { type: "video/webm" }));
+  const back = await still(red, width, height, 0, 0.35);
+  const base = await still("#7030a0", width, height, 0.2, 0.3);
+  back.timelineZ = 0;
+  base.timelineZ = 1;
+  const videos = [-30, 30].map((x, i) => {
+    const clip = createClip<"video">({ type: "video", title: "10 fps source", uuid: `video-${i}`, videoSrc: src, audioSrc: src, duration: 0.3, dimensions: [24, 24] }, { offset: 0.1, start: 0.05, end: 0.05 });
+    clip.timelineZ = i + 2;
+    clip.matrix[4].staticVal = x;
+    return clip;
+  });
+  videoClips.set([back, base, ...videos]);
+  const { fps, indices, expectedColors } = {
+    hold: { fps: EXPORT_FPS, indices: [2, 4, 5, 7, 8, 10], expectedColors: [null, green, blue, blue, "white", null] },
+    up: { fps: 20, indices: [1, 2, 3, 4, 5, 6], expectedColors: [null, "#289898", blue, "#98b0e8", "white", null] },
+    down: { fps: 8, indices: [0, 1, 2, 3], expectedColors: [null, "#2c7cb4", "white", null] },
+  }[mode];
+  const times = indices.map((index) => index / fps);
+  const frames = await decodeFrames(await exportVideo(false, "worker", { format: "webm", fps, interpolate: mode !== "hold" }), times.map((at) => at + 0.005), false);
+  const references = expectedColors.map((color, index) => {
+    const ctx = pixels(times[index] < 0.2 ? red : "#7030a0");
+    if (color) {
+      ctx.fillStyle = color;
+      for (const x of [22, 82]) ctx.fillRect(x, 36, 24, 24);
+    }
+    return png(ctx);
+  });
+  return { frames, references };
+}
+
+async function renderFormat(format: "mp4" | "webm" | "mkv", fps: number) {
+  await scene(false);
+  const duration = 1.25;
+  videoClips.set([await still(green, width, height, 0, duration)]);
+  const mp4Video = format !== "mp4" || await canEncodeVideo("avc", { width, height, frameRate: fps, bitrate: 1_000_000, latencyMode: "quality" });
+  const mp4Audio = format === "mp4" && await canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: 48_000, bitrate: 128_000 });
+  // Check that unsupported MP4 reports an error instead of changing the container.
+  if (!mp4Video) {
+    try { await exportVideo(false, undefined, { format, fps }); }
+    catch (error) {
+      if (error instanceof Error && error.message.includes("for MP4")) return { unsupported: true };
+      throw error;
+    }
+    throw new Error("Export unexpectedly succeeded without an MP4 encoder");
+  }
+  const withAudio = format === "mkv" || mp4Audio;
+  const blob = await exportVideo(withAudio, "worker", { format, fps });
+  const filename = controls.querySelector<HTMLAnchorElement>("a[download]")!.download;
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const timestamps: number[] = [];
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error("No video track in export");
+    for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) timestamps.push(packet.timestamp);
+    const audio = await input.getPrimaryAudioTrack();
+    if (withAudio && !audio) throw new Error(`${format} audio was not muxed`);
+  } finally { input.dispose(); }
+  return { mime: blob.type, filename, duration, timestamps: timestamps.sort((a, b) => a - b), audio: withAudio };
+}
+
+async function decodeFrames(blob: Blob, times: number[], mixAudio: boolean) {
+  const video = document.createElement("video");
+  const loaded = mediaEvent(video, "loadeddata");
+  video.src = url(blob);
+  await loaded;
+  if (video.videoWidth !== width || video.videoHeight !== height) throw new Error(`Wrong encoded size: ${video.videoWidth} × ${video.videoHeight}`);
+  const frames = [];
+  for (const at of times) {
+    const seeked = mediaEvent(video, "seeked");
+    video.currentTime = at;
+    await seeked;
+    const ctx = canvas();
+    ctx.drawImage(video, 0, 0);
+    frames.push(png(ctx));
+  }
+  if (mixAudio) {
+    const audio = await new OfflineAudioContext(2, 48_000, 48_000).decodeAudioData(await blob.arrayBuffer());
+    if (audio.numberOfChannels !== 2) throw new Error("Expected stereo audio in exported file");
+    for (let channel = 0; channel < 2; channel++) {
+      const data = audio.getChannelData(channel);
+      const active = data.subarray(0.45 * audio.sampleRate, 0.95 * audio.sampleRate);
+      const prefix = data.subarray(0, 0.2 * audio.sampleRate);
+      const suffix = data.subarray(1.2 * audio.sampleRate);
+      if (!active.some((value) => Math.abs(value) > 0.07)) throw new Error(`No mixed audio in channel ${channel + 1}`);
+      if ([prefix, suffix].some((part) => part.some((value) => Math.abs(value) > 0.02))) throw new Error("Audio leaked outside the trimmed timeline interval");
+      const amplitude = (hz: number) => {
+        let real = 0, imaginary = 0;
+        active.forEach((value, i) => {
+          const phase = 2 * Math.PI * hz * i / audio.sampleRate;
+          real += value * Math.cos(phase);
+          imaginary += value * Math.sin(phase);
+        });
+        return 2 * Math.hypot(real, imaginary) / active.length;
+      };
+      const level = amplitude(channel === 0 ? 440 : 660);
+      const expected = channel === 0 ? 0.18 : 0.36;
+      if (Math.abs(level - expected) > 0.04 || amplitude(channel === 0 ? 660 : 440) > 0.035) throw new Error(`Unexpected gain or pan in channel ${channel + 1}: ${level}`);
+      const peak = (from: number, to: number) => data.subarray(from * audio.sampleRate, to * audio.sampleRate).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+      if (peak(0.31, 0.34) >= peak(0.55, 0.6) * 0.5) throw new Error(`Missing audio fade in channel ${channel + 1}`);
+    }
+  }
+  return frames;
+}
+
+async function measureExportCadence() {
+  await scene(false);
+  const duration = 10;
+  const clip = await still(green, 12, 12, 0, duration);
+  clip.matrix[4].curves = [[0, -54], [1, 54]];
+  videoClips.set([clip]);
+  const start = performance.now();
+  const blob = await exportVideo(false, "worker");
+  const renderMs = performance.now() - start;
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const timestamps: number[] = [];
+  const ctx = canvas();
+  let decoded = 0;
+  let maxMarkerError = 0;
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error("The export does not contain a video track");
+    for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) timestamps.push(packet.timestamp);
+    for await (const frame of new VideoSampleSink(track).samples()) {
+      try {
+        frame.draw(ctx, 0, 0);
+        const row = ctx.getImageData(0, height / 2, width, 1).data;
+        const x = row.findIndex((value, index) => index % 4 === 1 && value > 96) / 4 - 0.25;
+        if (x < 0) throw new Error("Moving marker was missing from an encoded frame");
+        maxMarkerError = Math.max(maxMarkerError, Math.abs(x - (4 + 108 * (decoded / EXPORT_FPS) / duration)));
+        decoded++;
+      } finally { frame.close(); }
+    }
+  } finally { input.dispose(); }
+  timestamps.sort((a, b) => a - b);
+  return { timestamps, duration, fps: EXPORT_FPS, renderMs, decoded, maxMarkerError };
+}
+
+async function cancelExport() {
+  instances.push(new ExportPanel({ target: controls }));
+  button("Export video").click();
+  await find(() => controls.querySelector("progress[value]"), "render progress");
+  button("Cancel").click();
+  await find(() => {
+    const status = controls.querySelector('[role="status"]');
+    return status?.textContent?.includes("canceled") ? status : null;
+  }, "cancellation");
+  if (controls.querySelector("a[download]")) throw new Error("Canceled export still published a download");
+}
+
+async function compare(actual: string, reference: string, tolerance: number) {
+  const images = await Promise.all([actual, reference].map(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    return image;
+  }));
+  if (!images.every((image) => image.width === width && image.height === height)) throw new Error(`Image size mismatch: ${images.map(({ width, height }) => `${width}×${height}`).join(" vs ")}`);
+  const [a, b] = images.map((image) => {
+    const ctx = canvas();
+    ctx.drawImage(image, 0, 0);
+    return ctx.getImageData(0, 0, width, height).data;
+  });
+  const diff = canvas();
+  const heatmap = diff.createImageData(width, height);
+  let changed = 0;
+  let total = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const delta = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    total += delta;
+    if (delta > tolerance) changed++;
+    heatmap.data[i] = delta > tolerance ? 255 : 0;
+    heatmap.data[i + 3] = 255;
+  }
+  diff.putImageData(heatmap, 0, 0);
+  return { changed: changed / (width * height), mean: total / (width * height), diff: png(diff) };
+}
+
+Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });

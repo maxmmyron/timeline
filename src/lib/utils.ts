@@ -4,7 +4,8 @@
 
 import { get, writable } from "svelte/store";
 import { v4 as uuidv4 } from "uuid";
-import { audioClips, loopPlayback, paused, scale, scaleFactor, scroll, time, timelineWidth, videoClips } from "./stores";
+import { audioClips, loopPlayback, paused, scale, scaleFactor, scroll, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "./stores";
+import { nextClipZ, trackKind } from "./timeline-tracks";
 import { advancePlaybackTime } from "./playback";
 
 /**
@@ -93,6 +94,9 @@ export const frame = (timestamp: DOMHighResTimeStamp) => {
  * @returns A new clip object
  */
 export const createClip = <T = App.MediaType>(resolved: App.Media<T>, opts?: Partial<App.Clip<T>>): App.Clip<T> => {
+  const kind = trackKind(resolved.type);
+  const requestedTrack = get(timelineTracks).find((track) => track.kind === kind && track.id === opts?.trackId);
+  const trackId = requestedTrack?.id ?? get(trackTargets)[kind];
   let base = {
     type: resolved.type,
     media: resolved,
@@ -100,7 +104,8 @@ export const createClip = <T = App.MediaType>(resolved: App.Media<T>, opts?: Par
     start: opts?.start ?? 0,
     end: opts?.end ?? 0,
     uuid: uuidv4(),
-    timelineZ: get(videoClips).reduce((acc, clip) => Math.max(acc, clip.timelineZ), 0) + 1,
+    trackId,
+    timelineZ: nextClipZ(kind === "audio" ? get(audioClips) : get(videoClips), trackId),
     filterGraph: {
       edges: new Array(),
       nodes: new Array(),

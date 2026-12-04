@@ -1,9 +1,10 @@
-import { FFmpeg } from "@ffmpeg/ffmpeg";
+
 import { derived, writable, type Writable } from "svelte/store";
 import type { createMediaFromFile } from "$lib/loader";
 import { spring } from "svelte/motion";
+import { DEFAULT_EXPORT_SETTINGS } from "$lib/export-settings";
+import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS, type TimelineTrack } from "$lib/timeline-tracks";
 
-// export const ffmpeg: Writable<FFmpeg> = writable(new FFmpeg());
 
 export const selected: Writable<[string, App.MediaType] | null> = writable(null);
 
@@ -23,6 +24,8 @@ export const recordTransformDrags = writable(true);
 
 export const videoClips: Writable<(App.VideoClip | App.ImageClip)[]> = writable([]);
 export const audioClips: Writable<App.AudioClip[]> = writable([]);
+export const timelineTracks = writable<TimelineTrack[]>([...DEFAULT_TRACKS]);
+export const trackTargets = writable({ ...DEFAULT_TRACK_TARGETS });
 
 
 /**
@@ -30,10 +33,11 @@ export const audioClips: Writable<App.AudioClip[]> = writable([]);
  * nearest even integer.
  */
 export const res = writable([1920, 1080]);
+export const exportSettings = writable({ ...DEFAULT_EXPORT_SETTINGS });
 
 /**
  * The resolution of the player, rounded to the nearest even integer. This is
- * safe for use with ffmpeg.
+ * safe for video encoders.
  */
 export const safeRes = derived(res, $res => [$res[0] - ($res[0] % 2), $res[1] - ($res[1] % 2)]);
 
@@ -48,7 +52,6 @@ export const scroll = writable(0);
 export const paused = writable(true);
 export const loopPlayback = writable(false);
 
-export const exportPercentage = writable(0);
 
 export const aCtx: Writable<AudioContext | null> = writable(null);
 

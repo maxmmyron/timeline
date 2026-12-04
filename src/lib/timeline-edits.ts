@@ -1,8 +1,9 @@
 import { v4 as uuid } from "uuid";
 import { effectProgress } from "$lib/effects";
-import { audioClips, selected, videoClips } from "$lib/stores";
+import { audioClips, selected, timelineTracks, videoClips } from "$lib/stores";
 import { getClipDuration, getClipEndPos } from "$lib/utils";
 import { get } from "svelte/store";
+import { isTrackLocked } from "$lib/timeline-tracks";
 
 export function toggleClipSelection(current: string | undefined, clip: Pick<App.Clip, "uuid" | "type">): [string, App.MediaType] | null {
   return current === clip.uuid ? null : [clip.uuid, clip.type];
@@ -49,13 +50,13 @@ export function duplicateSelectedClip() {
   const [id, type] = selection;
   if (type === "audio") {
     const clip = get(audioClips).find((item) => item.uuid === id);
-    if (!clip) return;
+    if (!clip || isTrackLocked(get(timelineTracks), clip.trackId)) return;
     const copy = duplicateClip(clip);
     audioClips.update((clips) => clips.flatMap((item) => item.uuid === id ? [item, copy] : [item]));
     selected.set([copy.uuid, type]);
   } else {
     const clip = get(videoClips).find((item) => item.uuid === id);
-    if (!clip) return;
+    if (!clip || isTrackLocked(get(timelineTracks), clip.trackId)) return;
     const copy = duplicateClip(clip);
     videoClips.update((clips) => clips.flatMap((item) => item.uuid === id ? [item, copy] : [item]));
     selected.set([copy.uuid, type]);
@@ -74,6 +75,7 @@ export function getClipBoundary(clips: readonly App.Clip[], at: number, directio
 }
 
 export function splitTimelineClip(clip: App.Clip, at: number) {
+  if (isTrackLocked(get(timelineTracks), clip.trackId)) return false;
   if (clip.type === "audio") {
     const parts = splitClip(clip, at);
     if (!parts) return false;
@@ -96,6 +98,8 @@ export function deleteSelectedClip(event: KeyboardEvent) {
   if (!selection) return;
   event.preventDefault();
   const [id, type] = selection;
+  const clip = (type === "audio" ? get(audioClips) : get(videoClips)).find((item) => item.uuid === id);
+  if (clip && isTrackLocked(get(timelineTracks), clip.trackId)) return;
   selected.set(null);
   if (type === "audio") audioClips.update((clips) => clips.filter((clip) => clip.uuid !== id));
   else videoClips.update((clips) => clips.filter((clip) => clip.uuid !== id));

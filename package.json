@@ -6,6 +6,9 @@
     "dev": "vite dev",
     "build": "vite build",
     "test": "vitest",
+    "test:firefox": "node src/test/browser/firefox.mjs",
+    "test:firefox:preview": "node src/test/browser/firefox.mjs preview",
+    "test:firefox:export": "node src/test/browser/firefox.mjs export",
     "coverage": "vitest run --coverage",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json",
@@ -34,6 +37,7 @@
   },
   "type": "module",
   "dependencies": {
+    "mediabunny": "1.66.5",
     "video-to-audio": "^1.0.1"
   }
 }

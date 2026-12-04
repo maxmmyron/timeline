@@ -9,7 +9,7 @@ export function rotationTrack(clip: VisualClip): App.Automation<"rotation"> {
   return { ...createAutomation<"rotation">("rotation", clip.media.duration, { initial: clip.rotation ?? 0 }), uuid: `${clip.uuid}-rotation` };
 }
 
-export function sampleRotation(clip: VisualClip, at: number) {
+export function sampleRotation(clip: Pick<VisualClip, "rotation" | "offset">, at: number) {
   return typeof clip.rotation === "object" ? lerpAutomation(clip.rotation, clip.offset, at) : clip.rotation ?? 0;
 }
 

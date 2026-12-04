@@ -10,31 +10,35 @@
     pointerMode,
   } from "$lib/stores";
   import { CLIP_TRIM_HANDLE_WIDTH, getClipDuration, getClipEndPos, getClipTrimEdge } from "$lib/utils";
-  import { onMount } from "svelte";
   import { splitTimelineClip, toggleClipSelection } from "$lib/timeline-edits";
-
-  onMount(() => {
-    // on unmount, deselect the clip if it is selected.
-    return () => {
-      if ($selected && clip.uuid === $selected[0]) $selected = null;
-    };
-  });
+  import { moveClipToTrack } from "$lib/track-edits";
+  import { nextClipZ } from "$lib/timeline-tracks";
 
   type ResizeMode = "left" | "right";
 
   export let clip: App.Clip;
+  export let locked: boolean;
+  export let siblings: App.Clip[];
   export let getTimelineLeft: () => number;
+  export let getDropTrack: (clip: App.Clip, x: number, y: number) => string | null;
+  export let onDropTrack: (id: string | null) => void;
 
   $: selectedUUID = $selected ? $selected[0] : null;
 
   let activePointer: number | null = null;
   let dragStartX = 0;
+  let dragStartY = 0;
   let dragging = false;
+  let movedHorizontally = false;
   let suppressClick = false;
   let resizeMode: ResizeMode | null = null;
 
 
   let clipEl: HTMLButtonElement;
+  $: if (locked && activePointer !== null && clipEl?.hasPointerCapture(activePointer)) {
+    suppressClick = true;
+    clipEl.releasePointerCapture(activePointer);
+  }
 
   /**
    * Distance from left of clip to mouse. Used to calculate new offset and to
@@ -214,8 +218,7 @@
     let start = clip.offset;
     let end = clip.offset + clipLength;
 
-    let arr = clip.media.type === "audio" ? $audioClips : $videoClips;
-    return arr.filter((c) => {
+    return siblings.filter((c) => {
       // break if z-index is lower
       if (c.timelineZ < clip.timelineZ) return false;
 
@@ -248,7 +251,8 @@
   class:audio-clip={clip.type === "audio"}
   aria-pressed={selectedUUID === clip.uuid}
   title={clip.media.title}
-  class:cursor-text={$pointerMode === "slice"}
+  aria-label={locked ? `${clip.media.title} (track locked)` : undefined}
+  class:cursor-text={!locked && $pointerMode === "slice"}
   class:rounded-bl-none={coverCount > 0}
   style:transform
   style:width
@@ -258,7 +262,7 @@
   on:pointerdown|stopPropagation={(e) => {
     if (!e.isPrimary || e.button !== 0 || activePointer !== null) return;
     suppressClick = false;
-    if ($pointerMode === "slice") return;
+    if (locked || $pointerMode === "slice") return;
     const { left, right, top, bottom } = clipEl.getBoundingClientRect();
     // Native buttons can receive the press instead of their decorative handles.
     const edge = e.clientY >= top && e.clientY <= bottom ? getClipTrimEdge(e.clientX, left, right) : null;
@@ -266,7 +270,9 @@
     clipEl.setPointerCapture(e.pointerId);
     activePointer = e.pointerId;
     dragStartX = e.clientX;
+    dragStartY = e.clientY;
     dragging = false;
+    movedHorizontally = false;
     if (edge) {
       suppressClick = true;
       $selected = [clip.uuid, clip.type];
@@ -277,21 +283,33 @@
     moveOffset = e.clientX - left;
   }}
   on:pointermove={(e) => {
-    if (e.pointerId !== activePointer) return;
+    if (locked || e.pointerId !== activePointer) return;
     if (resizeMode) resizeClip(e);
-    else if (dragging || Math.abs(e.clientX - dragStartX) >= 3) {
+    else {
+      const horizontally = Math.abs(e.clientX - dragStartX) >= 3;
+      if (!dragging && !horizontally && Math.abs(e.clientY - dragStartY) < 3) return;
       if (!dragging) {
         dragging = true;
         suppressClick = true;
         $selected = [clip.uuid, clip.type];
-        const siblings = clip.type === "audio" ? $audioClips : $videoClips;
-        clip.timelineZ = siblings.reduce((max, item) => Math.max(max, item.timelineZ), 0) + 1;
       }
-      moveClip(e);
+      onDropTrack(getDropTrack(clip, e.clientX, e.clientY));
+      if (horizontally || movedHorizontally) {
+        if (!movedHorizontally) clip.timelineZ = nextClipZ(siblings, clip.trackId);
+        movedHorizontally = true;
+        moveClip(e);
+      }
     }
+  }}
+  on:pointerup={(e) => {
+    if (locked || e.pointerId !== activePointer || resizeMode || !dragging) return;
+    const destination = getDropTrack(clip, e.clientX, e.clientY);
+    onDropTrack(null);
+    if (destination) moveClipToTrack(clip, destination);
   }}
   on:lostpointercapture={(e) => {
     if (e.pointerId !== activePointer) return;
+    onDropTrack(null);
     activePointer = null;
     resizeMode = null;
   }}
@@ -303,7 +321,7 @@
   }}
   on:click|stopPropagation={(event) => {
     if (event.detail && suppressClick) return;
-    if ($pointerMode === "slice") {
+    if (!locked && $pointerMode === "slice") {
       const at = event.detail ? (event.clientX - getTimelineLeft() + $scroll) / $scaleFactor : $time;
       splitTimelineClip(clip, at);
     } else {
@@ -311,11 +329,11 @@
     }
   }}
 >
-  <span aria-hidden="true" class="absolute left-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]" class:rounded-bl-none={coverCount > 0}></span>
+  <span aria-hidden="true" class="absolute left-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]" class:rounded-bl-none={coverCount > 0} class:hidden={locked}></span>
   <span class="pointer-events-none absolute inset-y-0 inset-x-[min(var(--trim-handle-width),25%)] flex items-center overflow-hidden">
     <span class="w-full select-none truncate px-0.5 text-[11px] font-medium">{clip.media.title}</span>
   </span>
-  <span aria-hidden="true" class="absolute right-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]"></span>
+  <span aria-hidden="true" class="absolute right-0 top-0 h-full w-[min(var(--trim-handle-width),25%)] cursor-ew-resize bg-[var(--clip-edge)] hover:bg-[var(--clip-color)]" class:hidden={locked}></span>
   {#if coverCount > 0}
     <div
       style:height="{coverCount * 0.5}rem"

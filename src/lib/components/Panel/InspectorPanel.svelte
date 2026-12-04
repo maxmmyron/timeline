@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { audioClips, paused, time } from "$lib/stores";
+  import { audioClips, paused, time, timelineTracks } from "$lib/stores";
   import { getClipDuration, lerpAutomation } from "$lib/utils";
   import { onDestroy } from "svelte";
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
@@ -11,6 +11,8 @@
   import StaticRangeSetting from "./Inspector/StaticRangeSetting.svelte";
   import TransformAutomation from "./Inspector/TransformAutomation.svelte";
   import NodePanel from "./NodePanel.svelte";
+  import { isTrackLocked, trackKind, trackLabel } from "$lib/timeline-tracks";
+  import { moveClipToTrack } from "$lib/track-edits";
 
   export let clip: App.Clip;
 
@@ -19,14 +21,16 @@
   let pan = clip.type === "audio" ? clip.pan : 0;
   let volumeOpen = false;
 
-  $: if (volume) saveAudio(volume, pan);
-  $: if (volumeOpen) claimAutomationKey(keyVolume);
+  $: locked = isTrackLocked($timelineTracks, clip.trackId);
+  $: if (locked) volumeOpen = false;
+  $: if (volume && !locked) saveAudio(volume, pan);
+  $: if (volumeOpen && !locked) claimAutomationKey(keyVolume);
   else releaseAutomationKey(keyVolume);
 
   onDestroy(() => releaseAutomationKey(keyVolume));
 
   function keyVolume() {
-    if (!volume || getClipSourceTime(clip, $time) === null) return;
+    if (locked || !volume || getClipSourceTime(clip, $time) === null) return;
     $paused = true;
     volume = keyAutomationAt(volume, $time - clip.offset, lerpAutomation(volume, clip.offset, $time));
   }
@@ -47,12 +51,22 @@
           <dt class="text-[var(--muted)]">Dimensions</dt>
           <dd>{clip.media.dimensions[0]} × {clip.media.dimensions[1]} px</dd>
         {/if}
+        <dt class="text-[var(--muted)]">Track</dt>
+        <dd>
+          <select class="editor-control max-w-full px-1.5" aria-label="Clip track" disabled={locked} value={clip.trackId} on:change={(event) => moveClipToTrack(clip, event.currentTarget.value)}>
+            {#each $timelineTracks.filter((target) => target.kind === trackKind(clip.type)) as track (track.id)}
+              <option value={track.id} disabled={track.locked && track.id !== clip.trackId}>{trackLabel(track)}{track.locked ? " · locked" : ""}</option>
+            {/each}
+          </select>
+        </dd>
         <dt class="text-[var(--muted)]">Clip ID</dt>
         <dd class="truncate" title={clip.uuid}>{clip.uuid}</dd>
       </dl>
     </section>
 
-    {#if clip.type !== "audio"}
+    {#if locked}
+      <p class="text-[var(--muted)]" role="status">Track locked. Unlock it on the timeline to edit this clip.</p>
+    {:else if clip.type !== "audio"}
       <TransformAutomation {clip} />
     {:else if volume}
       <section class="space-y-2">
@@ -77,5 +91,5 @@
       {/if}
     {/if}
   </div>
-  <NodePanel current={clip} />
+  {#if !locked}<NodePanel current={clip} />{/if}
 </div>

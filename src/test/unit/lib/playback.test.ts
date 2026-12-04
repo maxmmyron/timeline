@@ -20,6 +20,14 @@ const src = "blob:media";
 const audioClip = () => createClip<"audio">({ type: "audio", duration: 10, uuid: "audio", title: "Audio", audioSrc: src }, { offset: 5, start: 2, end: 1 });
 const videoClip = () => createClip<"video">({ type: "video", duration: 10, uuid: "video", title: "Video", audioSrc: src, videoSrc: src, dimensions: [640, 480] }, { offset: 5, start: 2, end: 1 });
 
+it("treats a decimal trim's exact end as exclusive on a different frame grid", () => {
+  const base = videoClip();
+  const clip = { ...base, media: { ...base.media, duration: 0.3 }, offset: 0.1, start: 0.05, end: 0.05 };
+  expect(getClipSourceTime(clip, 2 / 20)).toBe(0.05);
+  expect(getClipSourceTime(clip, 5 / 20)).toBeCloseTo(0.2);
+  expect(getClipSourceTime(clip, 6 / 20)).toBeNull();
+});
+
 describe("timeline looping", () => {
   it("runs past the project end when looping is off", () => {
     expect(advancePlaybackTime(9.75, 0.5, false, 10)).toBe(10.25);

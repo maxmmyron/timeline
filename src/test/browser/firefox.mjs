@@ -1,0 +1,271 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "vite";
+
+const suite = process.argv[2] ?? "all";
+if (!["all", "preview", "export"].includes(suite)) throw new Error(`Unknown Firefox suite: ${suite}`);
+if (typeof WebSocket === "undefined") throw new Error("Firefox integration tests require Node.js 22 or newer.");
+
+const fixturePath = "/__timeline_firefox_test";
+const artifactDir = "test-results/firefox";
+const html = `<!doctype html><html><head><meta charset="utf-8"><title>Timeline Firefox tests</title>
+<link rel="icon" href="data:,"><style>body{margin:0}#surface{position:relative;overflow:hidden;width:128px;height:96px;background:#000}</style></head>
+<body><div id="surface"></div><div id="controls"></div><script type="module" src="/src/test/browser/fixtures.ts"></script></body></html>`;
+
+function wait(promise, timeout, message) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeout); })]).finally(() => clearTimeout(timer));
+}
+
+function connectBrowser(browser) {
+  let logs = "";
+  return wait(new Promise((resolve, reject) => {
+    const read = (chunk) => {
+      logs = (logs + chunk).slice(-8000);
+      const url = logs.match(/WebDriver BiDi listening on (ws:\/\/\S+)/)?.[1];
+      if (url) resolve(new URL("/session", url));
+    };
+    browser.stdout.on("data", read);
+    browser.stderr.on("data", read);
+    browser.once("error", (error) => reject(new Error(`Could not launch Firefox (${error.message}). Install Firefox or set FIREFOX_BIN.`)));
+    browser.once("exit", (code) => reject(new Error(`Firefox exited before BiDi connected (${code}).\n${logs}`)));
+  }), 12_000, "Firefox did not expose its WebDriver BiDi endpoint.");
+}
+
+function bidi(socket) {
+  let id = 0;
+  const pending = new Map();
+  socket.addEventListener("message", ({ data }) => {
+    const reply = JSON.parse(data);
+    const request = pending.get(reply.id);
+    if (!request) return;
+    if (reply.type === "error") request.reject(new Error(`${reply.error}: ${reply.message}`));
+    else request.resolve(reply.result);
+  });
+  socket.addEventListener("close", () => {
+    for (const request of pending.values()) request.reject(new Error("Firefox closed its BiDi connection"));
+  });
+  return async (method, params = {}) => {
+    const current = ++id;
+    const result = new Promise((resolve, reject) => pending.set(current, { resolve, reject }));
+    try {
+      socket.send(JSON.stringify({ id: current, method, params }));
+      return await wait(result, 30_000, `Timed out running ${method}`);
+    } finally { pending.delete(current); }
+  };
+}
+
+const profile = await mkdtemp(join(tmpdir(), "timeline-firefox-"));
+let server, browser, socket, send;
+try {
+  await writeFile(join(profile, "user.js"), 'user_pref("media.autoplay.default", 0);\n');
+  server = await createServer({
+    server: { host: "127.0.0.1", port: 0, hmr: false },
+    plugins: [{ name: "timeline-firefox-fixtures", configureServer(vite) {
+      vite.middlewares.use((req, res, next) => {
+        if (req.url !== fixturePath) return next();
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(html);
+      });
+    } }],
+  });
+  await server.listen();
+  const address = server.httpServer.address();
+  browser = spawn(process.env.FIREFOX_BIN || "firefox", ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port", "0", "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+  socket = new WebSocket(await connectBrowser(browser));
+  await wait(new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", () => reject(new Error("Could not connect to Firefox BiDi")), { once: true });
+  }), 8000, "Timed out connecting to Firefox BiDi");
+  send = bidi(socket);
+  await send("session.new", { capabilities: { alwaysMatch: { acceptInsecureCerts: false } } });
+  const { contexts } = await send("browsingContext.getTree", {});
+  const context = contexts[0].context;
+  await send("browsingContext.setViewport", { context, viewport: { width: 800, height: 600 }, devicePixelRatio: 1 });
+  await send("browsingContext.navigate", { context, url: `http://127.0.0.1:${address.port}${fixturePath}`, wait: "complete" });
+
+  async function called(name, ...args) {
+    const result = await send("script.callFunction", {
+      target: { context }, awaitPromise: true,
+      functionDeclaration: `async () => JSON.stringify(await window.fixtures[${JSON.stringify(name)}](...${JSON.stringify(args)}) ?? null)`,
+    });
+    if (result.type === "exception") throw new Error(`${name}: ${result.exceptionDetails.text}`);
+    return JSON.parse(result.result.value);
+  }
+
+  async function snapshot(at) {
+    await called("previewAt", at);
+    const { data } = await send("browsingContext.captureScreenshot", {
+      context, origin: "viewport", clip: { type: "box", x: 0, y: 0, width: 128, height: 96 },
+    });
+    return data;
+  }
+
+  const pointer = (...actions) => send("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }] });
+  const move = (point, duration = 0) => ({ type: "pointerMove", origin: "viewport", duration, ...point });
+  const down = { type: "pointerDown", button: 0 };
+  const up = { type: "pointerUp", button: 0 };
+
+  async function drag({ from, to }) {
+    await pointer(move(from), down, move(to, 100), up);
+  }
+
+  async function compare(name, actual, expected, { tolerance, changed: maxChanged, mean: maxMean }) {
+    const { changed, mean, diff } = await called("compare", actual, expected, tolerance);
+    const summary = `${(changed * 100).toFixed(2)}% changed pixels, mean channel delta ${mean.toFixed(2)}`;
+    if (changed > maxChanged || mean > maxMean) {
+      await mkdir(artifactDir, { recursive: true });
+      await Promise.all(Object.entries({ actual, expected, diff }).map(([label, image]) =>
+        writeFile(join(artifactDir, `${name}-${label}.png`), Buffer.from(image, "base64"))));
+      assert.fail(`${name}: ${summary}. See ${artifactDir}/${name}-*.png`);
+    }
+    console.log(`PASS ${name}: ${summary}`);
+  }
+
+  if (suite !== "export") {
+    await called("scene", false);
+    for (const [label, at] of [["gap", 0.1], ["before-overlay", 0.3], ["layered-transform", 0.9], ["past-trim", 1.65]]) {
+      await compare(`preview-${label}`, await snapshot(at), await called("expected", at), { tolerance: 3, changed: 0.005, mean: 0.5 });
+    }
+    await called("scene", true);
+    await compare("preview-blur-fade-bypass", await snapshot(0.9), await called("expected", 0.9), { tolerance: 5, changed: 0.02, mean: 1 });
+  }
+
+  if (suite !== "preview") {
+    await called("checkOutputControls");
+    console.log("PASS export-controls: narrow light/dark layout, validation, and settings persistence");
+    await drag(await called("trackScene"));
+    const foreground = await called("assertTrackMove");
+    await drag(await called("trackDragPoints", "audio"));
+    await called("assertTrackMove");
+    await compare("preview-track-foreground", await snapshot(0.9), foreground, { tolerance: 3, changed: 0.005, mean: 0.5 });
+    const grip = await called("controlCenter", "Reorder V2");
+    const slot = await called("controlCenter", "Reorder V1");
+    const held = { x: grip.x, y: slot.y - 7 };
+    await pointer(move(grip), down, move(held, 100));
+    assert.ok(Math.abs((await called("controlCenter", "Reorder V2")).y - held.y) <= 1, "Dragged grip follows the pointer across slots");
+    await called("assertTrackOrder", "2,1,1,2");
+    await pointer(up);
+    await called("reorderAudioWithKeys");
+    await called("assertTrackOrder", "1,2,2,1");
+    console.log("PASS timeline-track-handle: pointer-following drag and keyboard reordering");
+    const reordered = await snapshot(0.9);
+    await compare("preview-track-reorder", reordered, await called("expected", 0.9), { tolerance: 3, changed: 0.005, mean: 0.5 });
+    const [trackFrame] = await called("renderFrames", [0.9], true, "worker");
+    await compare("export-track-reorder", trackFrame, reordered, { tolerance: 20, changed: 0.04, mean: 5 });
+    await pointer(move({ x: 300, y: 20 }));
+    assert.equal(await called("removeVisibility"), 0, "Remove is hidden outside its header");
+    await pointer(move(await called("controlCenter", "Remove V2")));
+    assert.equal(await called("removeVisibility"), 1, "Remove is visible on header hover");
+    await called("removeFixtureTrack");
+    await compare("preview-track-removal", await snapshot(0.9), reordered, { tolerance: 3, changed: 0.005, mean: 0.5 });
+    const sweep = await called("prepareTrackSweep");
+    await pointer(move(sweep.from), down);
+    for (const fraction of [0.2, 0.28, 0.44, 0.56, 0.72, 0.95, 0.6, 0.24, 0.8, 1]) {
+      const y = Math.round(sweep.from.y + (sweep.to.y - sweep.from.y) * fraction);
+      await pointer(move({ x: sweep.from.x, y }, 16));
+      const grip = await called("controlCenter", "Reorder V4");
+      assert.ok(Math.abs(grip.y - y) <= 1, `Grip stalled during multi-track drag: ${grip.y}, expected ${y}`);
+    }
+    await called("assertTrackOrder", "4,3,2,1,2,1");
+    await pointer(up);
+    await called("assertTrackOrder", "3,2,1,4,2,1");
+    console.log("PASS timeline-multi-track-drag: repeated crossings and reversals follow the pointer");
+    await called("checkTrackScrolling");
+    console.log("PASS timeline-track-scrolling");
+    const states = await called("trackOutputScene");
+    const visible = await snapshot(0.9);
+    assert.deepEqual(await called("previewAudioTracks"), ["low", "high"]);
+    await called("clickTrackControl", "Lock V2");
+    await drag(states.lockedDrag);
+    await called("assertLockedClip");
+    await compare("preview-locked-track", await snapshot(0.9), visible, { tolerance: 3, changed: 0.005, mean: 0.5 });
+    await called("clickTrackControl", "Mute A2");
+    assert.deepEqual(await called("previewAudioTracks"), ["low"]);
+    await compare("export-locked-track-and-mute", await called("renderTrackStates", true), visible, { tolerance: 20, changed: 0.04, mean: 5 });
+    await called("clickTrackControl", "Visibility V2");
+    await compare("preview-hidden-track", await snapshot(0.9), states.red, { tolerance: 3, changed: 0.005, mean: 0.5 });
+    await compare("export-hidden-track", await called("renderTrackStates", true), states.red, { tolerance: 20, changed: 0.04, mean: 5 });
+    await called("clickTrackControl", "Visibility V1");
+    await called("clickTrackControl", "Mute A1");
+    assert.deepEqual(await called("previewAudioTracks"), []);
+    await compare("export-all-tracks-disabled", await called("renderTrackStates", false), states.black, { tolerance: 20, changed: 0.04, mean: 5 });
+    await called("clickTrackControl", "Mute A2");
+    assert.deepEqual(await called("previewAudioTracks"), ["high"]);
+    await called("scene", false);
+    const times = [0.1, 0.3, 0.9];
+    const references = [];
+    for (const at of times) references.push(await snapshot(at));
+    const frames = await called("renderFrames", times, true, "worker");
+    for (const [i, label] of ["gap", "base", "layered-transform"].entries()) {
+      await compare(`export-${label}`, frames[i], references[i], { tolerance: 20, changed: 0.04, mean: 5 });
+    }
+    const [trimGap, trimmed] = await called("renderTrimmedVideo");
+    await compare("export-video-trim-gap", trimGap, references[0], { tolerance: 20, changed: 0.04, mean: 5 });
+    await compare("export-video-trim", trimmed, frames[2], { tolerance: 22, changed: 0.06, mean: 6 });
+    const shared = await called("renderSharedVideo");
+    for (const [i, label] of ["before", "first", "second", "repeat", "last", "after"].entries()) {
+      await compare(`export-shared-video-${label}`, shared.frames[i], shared.references[i], { tolerance: 22, changed: 0.04, mean: 6 });
+    }
+    const blended = await called("renderSharedVideo", "up");
+    for (const [i, label] of ["before", "first-blend", "aligned", "second-blend", "last", "after"].entries()) {
+      await compare(`export-interpolation-${label}`, blended.frames[i], blended.references[i], { tolerance: 22, changed: 0.04, mean: 6 });
+    }
+    const downsampled = await called("renderSharedVideo", "down");
+    for (const [i, label] of ["before", "blend", "aligned", "after"].entries()) {
+      await compare(`export-downsample-${label}`, downsampled.frames[i], downsampled.references[i], { tolerance: 22, changed: 0.04, mean: 6 });
+    }
+    for (const [format, fps, mime] of [["webm", 60, "video/webm"], ["mkv", 12.5, "video/x-matroska"], ["mp4", 24, "video/mp4"]]) {
+      const result = await called("renderFormat", format, fps);
+      if (result.unsupported) {
+        console.log(`PASS export-${format}: unavailable encoder reported without changing format`);
+        continue;
+      }
+      assert.equal(result.filename, `timeline.${format}`);
+      assert.equal(result.mime.split(";")[0], mime);
+      assert.equal(result.timestamps.length, Math.ceil(result.duration * fps));
+      for (const [index, at] of result.timestamps.entries()) assert.ok(Math.abs(at - index / fps) <= 0.001, `${format} frame ${index} has timestamp ${at}`);
+      console.log(`PASS export-${format}: ${fps} fps, ${result.audio ? "with" : "without"} audio`);
+    }
+    await called("scene", true);
+    const reference = await snapshot(0.9);
+    const [frame] = await called("renderFrames", [0.9], false, "worker");
+    await compare("export-blur-fade-bypass", frame, reference, { tolerance: 15, changed: 0.04, mean: 5 });
+    for (const effect of ["distort", "blur-distort"]) {
+      await called("scene", effect);
+      const times = [0.9, 1.3];
+      const references = [];
+      for (const at of times) references.push(await snapshot(at));
+      const exported = await called("renderFrames", times, false, "document");
+      for (const [i, at] of times.entries()) {
+        const raw = await called("compositedStill", at);
+        await compare(`composite-${effect}-${at}`, raw, references[i], { tolerance: 8, changed: 0.015, mean: 2 });
+        await compare(`export-${effect}-${at}`, exported[i], raw, { tolerance: 25, changed: 0.065, mean: 7 });
+      }
+    }
+    await called("scene", false);
+    await called("cancelExport");
+    console.log("PASS export-cancellation");
+    const { timestamps, duration, fps, renderMs, decoded, maxMarkerError } = await called("measureExportCadence");
+    assert.equal(timestamps.length, 300, "Encoded frame count for 10 seconds at 30 fps");
+    assert.equal(decoded, timestamps.length, "Decoded frame count");
+    for (const [index, at] of timestamps.entries()) {
+      assert.ok(Math.abs(at - index / fps) <= 0.001, `Frame ${index} has unexpected timestamp ${at}`);
+    }
+    assert.ok(maxMarkerError <= 2, `Marker position deviated by up to ${maxMarkerError} pixels`);
+    console.log(`PASS export-motion-cadence: ${timestamps.length} frames at ${fps} fps (${(renderMs / 1000).toFixed(2)} s render, ${duration} s timeline)`);
+  }
+} finally {
+  if (send && socket.readyState === WebSocket.OPEN) await wait(send("session.end"), 1500, "Firefox session did not close").catch(() => {});
+  socket?.close();
+  if (browser?.pid && browser.exitCode === null && browser.signalCode === null) {
+    const exited = new Promise((resolve) => browser.once("exit", resolve));
+    browser.kill();
+    await wait(exited, 3000, "Firefox did not exit").catch(() => browser.kill("SIGKILL"));
+  }
+  await server?.close();
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+}
