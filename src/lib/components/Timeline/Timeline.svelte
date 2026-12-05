@@ -8,19 +8,21 @@
   import { addTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack } from "$lib/track-edits";
   import { trackKind, trackLabel, trackMoveRange, trackRemovalDestination, type TrackKind } from "$lib/timeline-tracks";
   import { afterUpdate, onDestroy, tick } from "svelte";
-
+  import { createTrackReorderController, trackOffset } from "./track-reorder";
 
   let viewport: HTMLDivElement;
   let tracksViewport: HTMLDivElement;
   let scrollbar: HTMLDivElement;
   let scrubPointer: number | null = null;
   let dropTrack: string | null = null;
-  type TrackDrag = { id: string; pointer: number; from: number; first: number; last: number; height: number; y: number; clientY: number; scrollTop: number; startOffset: number };
-  let trackDrag: TrackDrag | null = null;
-  let dragTo: number | null = null;
-  let dragOffset = 0;
-  let dragFrame = 0;
-  const settlingRows = new Set<Animation>();
+  const trackReorder = createTrackReorderController({
+    getViewport: () => tracksViewport,
+    getRulerBottom: () => viewport.getBoundingClientRect().bottom,
+    getTracks: () => $timelineTracks,
+    moveTrack, reorderTrack,
+  });
+  const trackPlacement = trackReorder.placement;
+  onDestroy(trackReorder.destroy);
   const getTimelineLeft = () => viewport.getBoundingClientRect().left;
 
   function groupClips(clips: App.Clip[]) {
@@ -55,124 +57,6 @@
     tracksViewport?.querySelector<HTMLElement>(`[data-track-row="${track.id}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
-  function trackOffset(index: number, drag: TrackDrag | null, to: number | null, offset: number) {
-    if (!drag || to === null) return 0;
-    const { from, height } = drag;
-    if (index === from) return offset;
-    if (from < index && index <= to) return -height;
-    if (to <= index && index < from) return height;
-    return 0;
-  }
-
-  function measureRows() {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return [];
-    const scrollTop = tracksViewport.scrollTop;
-    return Array.from(tracksViewport.querySelectorAll<HTMLElement>(".track-row-content"),
-      (row) => [row, row.getBoundingClientRect().top + scrollTop] as const);
-  }
-
-  function settleRows(before: ReturnType<typeof measureRows>) {
-    if (!tracksViewport || trackDrag || !before.length) return;
-    const scrollTop = tracksViewport.scrollTop;
-    const shifts = before.map(([row, top]) => [row, top - row.getBoundingClientRect().top - scrollTop] as const);
-    for (const [row, offset] of shifts) {
-      if (Math.abs(offset) < 0.5) continue;
-      const motion = row.animate([{ transform: `translateY(${offset}px)` }, { transform: "none" }], {
-        duration: 140, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)",
-      });
-      settlingRows.add(motion);
-      motion.onfinish = () => settlingRows.delete(motion);
-    }
-  }
-
-  function stopSettling() {
-    for (const motion of settlingRows) motion.cancel();
-    settlingRows.clear();
-  }
-
-  function startTrackDrag(event: PointerEvent, id: string) {
-    if (!event.isPrimary || event.button !== 0 || trackDrag || scrubPointer !== null) return;
-    const from = $timelineTracks.findIndex((track) => track.id === id);
-    const row = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-track-row]");
-    const { first, last } = trackMoveRange($timelineTracks, from);
-    if (!row || first === last) return;
-    trackDrag = {
-      id, pointer: event.pointerId, from, first, last, height: row.offsetHeight,
-      y: event.clientY, clientY: event.clientY, scrollTop: tracksViewport.scrollTop,
-      startOffset: row.firstElementChild!.getBoundingClientRect().top - row.getBoundingClientRect().top,
-    };
-    tracksViewport.setPointerCapture(event.pointerId);
-  }
-
-  function slideTrack() {
-    if (!trackDrag) return;
-    const { from, first, last, height, y, clientY, scrollTop, startOffset } = trackDrag;
-    const shift = startOffset + clientY - y + tracksViewport.scrollTop - scrollTop;
-    const clamped = Math.min((last - from) * height, Math.max((first - from) * height, shift));
-    dragTo = from + Math.round(clamped / height);
-    dragOffset = clamped;
-  }
-
-  function scrollDuringDrag() {
-    if (!trackDrag) return;
-    const top = viewport.getBoundingClientRect().bottom;
-    const bottom = tracksViewport.getBoundingClientRect().bottom;
-    const edge = Math.max(1, Math.min(24, (bottom - top) / 3));
-    const { clientY } = trackDrag;
-    const penetration = clientY < top + edge ? (clientY - top - edge) / edge
-      : clientY > bottom - edge ? (clientY - bottom + edge) / edge : 0;
-    if (penetration) tracksViewport.scrollTop += 12 * Math.max(-1, Math.min(1, penetration));
-    slideTrack();
-    dragFrame = requestAnimationFrame(scrollDuringDrag);
-  }
-
-  function moveTrackDrag(event: PointerEvent) {
-    if (!trackDrag || event.pointerId !== trackDrag.pointer) return;
-    trackDrag.clientY = event.clientY;
-    if (dragTo === null) {
-      if (Math.abs(event.clientY - trackDrag.y) < 3) return;
-      stopSettling();
-    }
-    slideTrack();
-    if (!dragFrame) dragFrame = requestAnimationFrame(scrollDuringDrag);
-  }
-
-  async function finishTrackDrag(event: PointerEvent, commit: boolean) {
-    if (!trackDrag || event.pointerId !== trackDrag.pointer) return;
-    const { id } = trackDrag;
-    const before = dragTo === null ? [] : measureRows();
-    if (commit && dragTo !== null) {
-      trackDrag.clientY = event.clientY;
-      slideTrack();
-      moveTrack(id, dragTo);
-    }
-    cancelAnimationFrame(dragFrame);
-    dragFrame = 0;
-    trackDrag = null;
-    dragTo = null;
-    dragOffset = 0;
-    await tick();
-    settleRows(before);
-  }
-
-  onDestroy(() => {
-    if (dragFrame) cancelAnimationFrame(dragFrame);
-    stopSettling();
-  });
-
-  async function reorderFromGrip(event: KeyboardEvent, id: string) {
-    if (trackDrag || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    event.preventDefault();
-    const grip = event.currentTarget as HTMLButtonElement;
-    const before = measureRows();
-    stopSettling();
-    reorderTrack(id, event.key === "ArrowUp" ? -1 : 1);
-    await tick();
-    settleRows(before);
-    grip.focus({ preventScroll: true });
-    grip.closest("[data-track-row]")?.scrollIntoView({ block: "nearest" });
-  }
 
   function getDropTrack(clip: App.Clip, clientX: number, clientY: number) {
     const lane = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-track-lane]");
@@ -221,12 +105,15 @@
 >
   <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]" role="region" aria-label="Timeline tracks"
     bind:this={tracksViewport}
-    class:reordering={dragTo !== null}
+    class:reordering={$trackPlacement !== null}
     on:wheel|nonpassive={pan}
     on:pointerdown={startScrub}
-    on:pointermove={(event) => { moveScrub(event); moveTrackDrag(event); }}
-    on:pointerup={(event) => finishTrackDrag(event, true)}
-    on:lostpointercapture={(event) => { finishScrub(event); finishTrackDrag(event, false); }}
+    on:pointermove={moveScrub}
+    on:pointermove={trackReorder.move}
+    on:pointerup={trackReorder.drop}
+    on:pointercancel={trackReorder.cancel}
+    on:lostpointercapture={finishScrub}
+    on:lostpointercapture={trackReorder.cancel}
   >
     <div class="flex min-h-full flex-col">
       <div class="sticky top-0 z-20 flex h-7 shrink-0 bg-[var(--raised)]">
@@ -259,12 +146,12 @@
         {@const siblings = lanes.get(track.id) ?? []}
         {@const canRemove = !track.locked && (siblings.length ? !!trackRemovalDestination($timelineTracks, index) : hasNeighbor)}
         {@const outputAction = track.kind === "video" ? (track.enabled ? `Hide ${label}` : `Show ${label}`) : (track.enabled ? `Mute ${label}` : `Unmute ${label}`)}
-        {@const dragging = dragTo !== null && trackDrag?.id === track.id}
-        {@const offset = trackOffset(index, trackDrag, dragTo, dragOffset)}
+        {@const dragging = $trackPlacement?.id === track.id}
+        {@const offset = trackOffset(index, $trackPlacement)}
         <div data-track-row={track.id} class="relative h-8 shrink-0 scroll-mt-7" class:dragging>
           <div class="track-row-content flex h-full" style:transform={offset ? `translateY(${offset}px)` : "none"}>
             <div class="track-header flex items-center gap-0.5 border-b border-[var(--line)] px-1.5" class:targeted={isTarget} style:--track-color={track.kind === "video" ? "var(--video)" : "var(--audio)"}>
-              <button type="button" class="track-button grip touch-none" aria-label={`Reorder ${label}`} title={`Drag to reorder ${label}, or use the arrow keys`} disabled={range.first === range.last} on:pointerdown={(event) => startTrackDrag(event, track.id)} on:keydown={(event) => reorderFromGrip(event, track.id)}>
+              <button type="button" class="track-button grip touch-none" aria-label={`Reorder ${label}`} title={`Drag to reorder ${label}, or use the arrow keys`} disabled={range.first === range.last} on:pointerdown={(event) => { if (scrubPointer === null) trackReorder.start(event, track.id); }} on:keydown={(event) => trackReorder.keydown(event, track.id)}>
                 <span class="grip-dots" aria-hidden="true"></span>
               </button>
               <button type="button" class="track-target min-w-0 flex-1 truncate text-left" aria-label={`Target ${label}`} aria-pressed={isTarget} title={`Target ${label} for new clips`} on:click={() => targetTrack(track.id)}>{label}</button>

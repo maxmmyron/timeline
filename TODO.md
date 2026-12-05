@@ -67,10 +67,10 @@ Keep these refactors behavior-preserving and reviewable: work in order, one conc
    - [x] In `src/lib/timeline-tracks.ts`, use one enabled-track predicate in `src/lib/components/TimelineLayers.svelte`, `src/lib/components/Preview.svelte`, and `src/lib/export-plan.ts`. Preserve `clipsInPaintOrder` as the shared ordering rule. Compute project duration from the complete timeline, not the filtered render list; hidden and muted clips still occupy time, and locked tracks still render unless disabled.
    - [x] Extend `src/test/unit/lib/playback.test.ts`, `src/test/unit/lib/export-plan.test.ts`, and `src/test/unit/lib/export-audio.test.ts` for exact trim boundaries, gaps, fractional output rates, and audio tails. Retain Firefox coverage for black output at the original duration when every track is disabled.
 
-4. [ ] Extract track reordering from `src/lib/components/Timeline/Timeline.svelte` without changing the interaction.
-   - [ ] Start with `trackOffset`, `slideTrack`, and the edge-scroll calculation in `scrollDuringDrag`. Unit-test slot thresholds, clamps, scroll offsets, and locked-track boundaries alongside `trackMoveRange` in `src/lib/timeline-tracks.ts` and the reorder commands in `src/lib/track-edits.ts`.
-   - [ ] Group `startTrackDrag`, `moveTrackDrag`, `finishTrackDrag`, and row settling into one drag controller with explicit capture, cancel, and teardown. Keep ruler measurement, scrubbing, and clip lane rendering in `Timeline.svelte`. Move markup out only if the resulting component has a clear interface.
-   - [ ] Keep rows in DOM order while dragging, commit once on drop, and preserve auto-scroll, continuous pointer tracking, keyboard focus, and reduced-motion behavior. Retain the multi-track crossing and reversal regression in `src/test/browser/firefox.mjs`.
+4. [x] Extract track reordering from `src/lib/components/Timeline/Timeline.svelte` without changing the interaction.
+   - [x] Extract and unit-test slot thresholds, row offsets, edge scrolling, and locked-track clamps in `src/lib/components/Timeline/track-reorder.ts`.
+   - [x] Handle pointer capture, cancellation, keyboard reordering, row settling, and teardown in one controller. Keep ruler measurement, scrubbing, and clip lane rendering in `Timeline.svelte`.
+   - [x] Keep rows in DOM order while dragging, commit once on drop, and preserve auto-scroll, continuous pointer tracking, keyboard focus, and reduced-motion behavior. Retain the multi-track crossing and reversal regression in `src/test/browser/firefox.mjs`.
 
 5. [ ] Simplify the export worker/document boundary without merging distinct rendering paths.
    - [ ] Extract one pure monitor-sizing helper for the duplicated 480 × 270 fit in `renderExport` (`src/lib/export-job.ts`) and the worker message handler (`src/lib/export-worker.ts`). Preserve aspect ratio, no upscaling, and minimum one-pixel dimensions; test portrait, landscape, and small projects.
