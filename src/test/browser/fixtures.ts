@@ -2,12 +2,14 @@ import "../../app.pcss";
 import { tick } from "svelte";
 import TimelineLayers from "$lib/components/TimelineLayers.svelte";
 import Timeline from "$lib/components/Timeline/Timeline.svelte";
+import Preview from "$lib/components/Preview.svelte";
 import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
+import InspectorPanel from "$lib/components/Panel/InspectorPanel.svelte";
 import { get } from "svelte/store";
-import { audioClips, exportSettings, paused, pointerMode, res, scale, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
+import { audioClips, exportSettings, paused, pointerMode, recordTransformDrags, res, scale, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
 import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
-import { moveClipToTrack } from "$lib/track-edits";
-import { createAutomation, createClip } from "$lib/utils";
+import { moveClipToTrack, toggleTrack } from "$lib/track-edits";
+import { createAutomation, createClip, lerpAutomation } from "$lib/utils";
 import { createEffect, type EffectKind } from "$lib/effects";
 import { EXPORT_FPS, planExport } from "$lib/export-plan";
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from "$lib/export-settings";
@@ -252,6 +254,97 @@ async function checkTrackScrolling() {
     throw new Error("New tracks did not scroll into view with the ruler controls pinned");
   }
 }
+
+async function volumeGraphScene() {
+  await scene(false);
+  const clip = createClip<"audio">({ type: "audio", title: "Tone", uuid: "graph", duration: 4, audioSrc: "blob:tone" }, { offset: 2 });
+  audioClips.set([clip]);
+  time.set(3);
+  const inspector = new InspectorPanel({ target: controls, props: { clip } });
+  const unsubscribe = audioClips.subscribe(([current]) => { if (current) inspector.$set({ clip: current }); });
+  instances.push({ $destroy() { unsubscribe(); inspector.$destroy(); } });
+  controls.querySelector<HTMLButtonElement>('[aria-label="Edit automation"]')!.click();
+  await tick();
+  const graph = controls.querySelector<HTMLButtonElement>('[aria-label="Add or update automation key at playhead"]')!;
+  graph.focus();
+  const rect = graph.getBoundingClientRect();
+  return {
+    insertion: { x: Math.round(rect.left + rect.width * 0.65), y: Math.round(rect.top + rect.height * 0.4) },
+    dragTo: { x: Math.round(rect.left + rect.width * 0.8), y: Math.round(rect.top + rect.height * 0.6) },
+  };
+}
+
+function volumeGraphKeys() {
+  return get(audioClips)[0].volume.curves;
+}
+
+async function lockPendingVolumeKey() {
+  const graph = controls.querySelector<HTMLButtonElement>('[aria-label="Add or update automation key at playhead"]')!;
+  const track = get(audioClips)[0].trackId;
+  const rect = graph.getBoundingClientRect();
+  graph.dispatchEvent(new MouseEvent("click", { detail: 1, ctrlKey: true, clientX: rect.left + rect.width / 2, clientY: rect.top + 20 }));
+  toggleTrack(track, "locked");
+  await tick();
+  if (controls.contains(graph)) throw new Error("Volume graph stayed editable after locking");
+  toggleTrack(track, "locked");
+  await tick();
+  return volumeGraphKeys();
+}
+
+async function trimScene() {
+  await trackScene();
+  const clip = await still(red, width, height, 1, 2);
+  // Simulate a shared source so a trim must not change the other clip's media.
+  const sibling = createClip<"image">(clip.media, { offset: 4 });
+  videoClips.set([clip, sibling]);
+  time.set(0);
+  await tick();
+  return trimDrag("left", 25);
+}
+
+function trimDrag(edge: "left" | "right", delta: number) {
+  const rect = document.querySelector<HTMLElement>("[data-timeline-clip]")!.getBoundingClientRect();
+  const x = Math.round(edge === "left" ? rect.left + 3 : rect.right - 3);
+  const y = Math.round(rect.top + rect.height / 2);
+  return { from: { x, y }, to: { x: x + delta, y } };
+}
+
+function trimTimings() {
+  return get(videoClips).map((clip) => [clip.offset, clip.media.duration, clip.start, clip.end]);
+}
+
+async function transformDragScene() {
+  await scene(false);
+  const clip = await still(blue, 32, 24, 0, 3);
+  videoClips.set([clip]);
+  recordTransformDrags.set(true);
+  selected.set([clip.uuid, "image"]);
+  const previewArea = document.createElement("div");
+  previewArea.style.cssText = "width:400px;height:216px";
+  controls.append(previewArea);
+  const preview = new Preview({ target: previewArea });
+  const inspector = new InspectorPanel({ target: controls, props: { clip } });
+  const unsubscribe = videoClips.subscribe(([current]) => { if (current) inspector.$set({ clip: current }); });
+  instances.push({ $destroy() { unsubscribe(); inspector.$destroy(); preview.$destroy(); previewArea.remove(); } });
+  clickTrackControl("Edit Position X automation");
+  await tick();
+  const input = controls.querySelector<HTMLInputElement>('label[title="Position X px"] input')!;
+  input.value = "12";
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  if (transformDragPosition() !== 12) throw new Error("Inspector did not write the initial transform key");
+  await previewAt(get(time));
+  const image = previewArea.querySelector<HTMLImageElement>("[data-preview-clip]")!;
+  await image.decode();
+  const rect = image.getBoundingClientRect();
+  const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+  return { from: { x, y }, to: { x: x + 30, y } };
+}
+
+function transformDragPosition() {
+  const [clip] = get(videoClips);
+  return lerpAutomation(clip.matrix[4], clip.offset, get(time));
+}
+
 
 async function previewAt(at: number) {
   time.set(at);
@@ -645,4 +738,4 @@ async function compare(actual: string, reference: string, tolerance: number) {
   return { changed: changed / (width * height), mean: total / (width * height), diff: png(diff) };
 }
 
-Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });
+Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, volumeGraphScene, volumeGraphKeys, lockPendingVolumeKey, trimScene, trimDrag, trimTimings, transformDragScene, transformDragPosition, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });

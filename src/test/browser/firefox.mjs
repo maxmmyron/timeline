@@ -104,7 +104,11 @@ try {
     return data;
   }
 
-  const pointer = (...actions) => send("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }] });
+  const pointerActions = (actions) => ({ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions });
+  const pointer = (...actions) => send("input.performActions", { context, actions: [pointerActions(actions)] });
+  const key = (type, value) => ({ type, value });
+  const keyboard = (actions) => ({ type: "key", id: "keyboard", actions });
+  const press = (value) => send("input.performActions", { context, actions: [keyboard([key("keyDown", value), key("keyUp", value)])] });
   const move = (point, duration = 0) => ({ type: "pointerMove", origin: "viewport", duration, ...point });
   const down = { type: "pointerDown", button: 0 };
   const up = { type: "pointerUp", button: 0 };
@@ -132,6 +136,38 @@ try {
     }
     await called("scene", true);
     await compare("preview-blur-fade-bypass", await snapshot(0.9), await called("expected", 0.9), { tolerance: 5, changed: 0.02, mean: 1 });
+
+    const { insertion, dragTo } = await called("volumeGraphScene");
+    await press("\uE006"); // Return on the focused graph surface.
+
+    assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [0.25, 1], [1, 1]]);
+    await pointer(move(insertion), down, up);
+    assert.equal((await called("volumeGraphKeys")).length, 3, "A plain mouse click must not insert a key");
+    await send("input.performActions", { context, actions: [
+      keyboard([key("keyDown", "\uE009"), { type: "pause" }, { type: "pause" }, key("keyUp", "\uE009")]),
+      pointerActions([move(insertion), down, up]),
+    ] });
+    let keys = await called("volumeGraphKeys");
+    assert.equal(keys.length, 4);
+    assert.ok(Math.abs(keys[2][0] - 0.65) < 0.02 && Math.abs(keys[2][1] - 1.2) < 0.04);
+    await drag({ from: insertion, to: dragTo });
+    keys = await called("volumeGraphKeys");
+    assert.ok(Math.abs(keys[2][0] - 0.8) < 0.02 && Math.abs(keys[2][1] - 0.8) < 0.04);
+    await pointer(move(await called("controlCenter", "Automation key 3")), down, up);
+    await press("\uE017"); // Delete the focused key, not the clip.
+    assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [0.25, 1], [1, 1]]);
+    assert.deepEqual(await called("lockPendingVolumeKey"), [[0, 1], [0.25, 1], [1, 1]]);
+    console.log("PASS volume-automation: keyboard insertion, Ctrl-click, drag, deletion, and rejecting a locked draft");
+
+    await drag(await called("trimScene"));
+    assert.deepEqual(await called("trimTimings"), [[1.25, 1.75, 0, 0], [4, 2, 0, 0]]);
+    await drag(await called("trimDrag", "right", -25));
+    assert.deepEqual(await called("trimTimings"), [[1.25, 1.5, 0, 0], [4, 2, 0, 0]]);
+    console.log("PASS clip-trim-handles: left and right trims preserve the shared source");
+
+    await drag(await called("transformDragScene"));
+    assert.ok(await called("transformDragPosition") > 12, "Preview drag updates the playhead's transform key");
+    console.log("PASS transform-automation: Inspector and Preview edit the same key");
   }
 
   if (suite !== "preview") {

@@ -1,12 +1,10 @@
 <script lang="ts">
   export let panels: string[];
-  export let index: string;
   export let currentPanel = panels[0];
 </script>
 
 <section class="editor-frame flex flex-col overflow-hidden">
   <header class="editor-bar flex items-stretch overflow-x-auto [scrollbar-width:thin]">
-    <span class="grid shrink-0 place-items-center border-r border-[var(--line)] px-2 text-[11px] text-[var(--accent)]" aria-hidden="true">{index}</span>
     {#if panels.length === 1}
       <h2 class="editor-label flex items-center px-2.5">{currentPanel}</h2>
     {:else}

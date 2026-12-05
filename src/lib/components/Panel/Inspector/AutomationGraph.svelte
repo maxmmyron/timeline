@@ -4,6 +4,7 @@
 
   export let automation: App.Automation;
   export let dynamicBounds: boolean = false;
+  export let addPlayheadKey: () => void;
 
   let [min, max] = automation.valueBounds || [
     automation.staticVal - 1,
@@ -37,6 +38,29 @@
     (scalarTime =
       automation.curves[selectedIdx][0] * automation.duration +
       automation.offset);
+
+  function selectKey(index: number) {
+    selectedIdx = index;
+    setScalarTime();
+  }
+
+  function insertPointerKey(event: MouseEvent) {
+    if (!editW || !editH) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.min(Math.max(event.clientX - rect.left, 0), editW) / editW;
+    const y = normY(Math.min(Math.max(event.clientY - rect.top, 0), editH));
+    const points = automation.curves;
+    const index = points.findIndex(([key]) => key > x);
+    if (x <= 0 || index < 0 || points.some(([key]) => key === x)) return;
+    if (selectedIdx >= index) selectedIdx++;
+    automation.curves = [...points.slice(0, index), [x, y], ...points.slice(index)];
+  }
+
+  function activateGraph(event: MouseEvent) {
+    activeIdx = -1;
+    if (event.detail === 0) addPlayheadKey();
+    else if (event.ctrlKey) insertPointerKey(event);
+  }
 
   onMount(() => {
     if (automation.curves.length == 0) {
@@ -161,7 +185,7 @@
     <div
       class="row-start-2 col-start-2 col-span-2 p-1 bg-[var(--inset)]"
     >
-      <div class="relative h-20 w-full">
+      <div class="relative h-20 w-full" bind:clientWidth={editW} bind:clientHeight={editH}>
         <!-- Visual spacers -->
         <div
           class="absolute flex justify-between w-full h-full pointer-events-none"
@@ -174,78 +198,49 @@
         </div>
         <!-- Lines -->
         <canvas bind:this={canvas} class="w-full h-full" />
-        <!-- Nodes -->
-        <!-- svelte-ignore a11y-click-events-have-key-events -->
-        <div
-          class="absolute top-0 left-0 w-full h-full"
-          bind:clientWidth={editW}
-          bind:clientHeight={editH}
-          on:click={(e) => {
-            if (!e.ctrlKey) return;
-            let x =
-              Math.min(
-                Math.max(e.clientX - canvas.getBoundingClientRect().left, 0),
-                editW
-              ) / editW;
-
-            let y = normY(
-              Math.min(
-                Math.max(e.clientY - canvas.getBoundingClientRect().top, 0),
-                editH
-              )
-            );
-
-            for (let i = 0; i < automation.curves.length; i++) {
-              if (automation.curves[i][0] > x && x > 0 && !automation.curves.some(([key]) => key === x)) {
-                automation.curves.splice(i, 0, [x, y]);
-                automation.curves = [...automation.curves];
-                rerender();
-                break;
-              }
-            }
+        <button
+          type="button"
+          class="absolute inset-0"
+          aria-label="Add or update automation key at playhead"
+          on:click={activateGraph}
+          on:keydown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            if (!event.repeat) addPlayheadKey();
           }}
-          on:click|self={() => (activeIdx = -1)}
-        >
-          {#each automation.curves as curve, i (curve)}
-            <!-- Convert x and y scalar values back to pixels -->
-            {@const [x, y] = [
-              curve[0] * editW,
-              unnormY(curve[1], editH),
-            ]}
-            <button
-              class="absolute w-3 h-3 flex justify-center items-center transform -translate-x-1/2 -translate-y-1/2"
-              style="left:{x}px; top:{y}px"
-              aria-label={`Automation key ${i + 1}`}
-              on:keydown={(event) => {
-                if (event.key !== "Delete" && event.key !== "Backspace") return;
-                event.preventDefault();
-                if (i === 0 || i === automation.curves.length - 1) return;
-                automation.curves = automation.curves.filter((_, index) => index !== i);
-                selectedIdx = -1;
-              }}
-              on:mousedown={(e) => {
-                initialMousePos = [
-                  e.clientX - canvas.getBoundingClientRect().left,
-                  e.clientY - canvas.getBoundingClientRect().top,
-                ];
-                initialNodePos = [curve[0], curve[1]];
-                activeIdx = i;
-                selectedIdx = i;
-                setScalarTime();
-              }}
-              on:click={(e) => {
-                if (e.ctrlKey) return;
-                selectedIdx = i;
-              }}
-            >
-              <div
-                class="rounded-full w-1 h-1 {selectedIdx === i
-                  ? 'bg-[var(--accent)]'
-                  : 'bg-[var(--muted)]'}"
-              />
-            </button>
-          {/each}
-        </div>
+        ></button>
+        {#each automation.curves as curve, i (curve)}
+          {@const [x, y] = [curve[0] * editW, unnormY(curve[1], editH)]}
+          <button
+            type="button"
+            class="absolute w-3 h-3 flex justify-center items-center transform -translate-x-1/2 -translate-y-1/2"
+            style="left:{x}px; top:{y}px"
+            aria-label={`Automation key ${i + 1}`}
+            aria-pressed={selectedIdx === i}
+            on:keydown={(event) => {
+              if (event.key !== "Delete" && event.key !== "Backspace") return;
+              event.preventDefault();
+              if (i === 0 || i === automation.curves.length - 1) return;
+              automation.curves = automation.curves.filter((_, index) => index !== i);
+              selectedIdx = -1;
+            }}
+            on:mousedown={(e) => {
+              initialMousePos = [
+                e.clientX - canvas.getBoundingClientRect().left,
+                e.clientY - canvas.getBoundingClientRect().top,
+              ];
+              initialNodePos = [curve[0], curve[1]];
+              activeIdx = i;
+              selectKey(i);
+            }}
+            on:click={(e) => {
+              if (e.ctrlKey && e.detail > 0) insertPointerKey(e);
+              else selectKey(i);
+            }}
+          >
+            <span class="rounded-full w-1 h-1 {selectedIdx === i ? 'bg-[var(--accent)]' : 'bg-[var(--muted)]'}"></span>
+          </button>
+        {/each}
       </div>
     </div>
 
@@ -273,7 +268,7 @@
       />
     </div>
 
-    <p class="col-span-full text-[11px] text-[var(--muted)]">Ctrl-click the graph to add a key. Drag keys to edit.</p>
+    <p class="col-span-full text-[11px] text-[var(--muted)]">Ctrl-click to add a key, or focus the graph and press Enter to key the playhead. Drag keys to edit.</p>
 
     <!-- Timings -->
     <div class="col-start-2 col-span-2 row-start-3 flex justify-between">

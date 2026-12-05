@@ -287,26 +287,6 @@
           </div>
         </div>
       {/each}
-      <div class="flex min-h-0 flex-1">
-        <div class="track-header"></div>
-        <div data-scrub class="time-lane time-grid">
-          {#if !clips.length}
-            <p class="pointer-events-none truncate px-2 py-1.5 text-[11px] text-[var(--muted)]">Add media at the playhead to start editing.</p>
-          {/if}
-        </div>
-      </div>
-    </div>
-  </div>
-  <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-  <div class="flex h-3 shrink-0 border-t border-[var(--line)]">
-    <div class="track-header"></div>
-    <div class="overflow-x-scroll overflow-y-hidden [scrollbar-width:thin]" style:width="{$timelineWidth}px"
-      role="region" aria-label="Timeline horizontal scroll" tabindex="0" bind:this={scrollbar}
-      on:scroll={() => {
-        if (Math.abs(scrollbar.scrollLeft - $scroll) >= 1) $scroll = scrollbar.scrollLeft;
-      }}
-    >
-      <div class="h-px" style:width="{contentWidth}px"></div>
     </div>
   </div>
 </div>

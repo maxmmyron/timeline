@@ -86,14 +86,6 @@
 
 <section class="export-shell h-full overflow-auto" aria-label="Export project">
   <div class="mx-auto grid max-w-3xl content-start gap-3 p-3">
-    <header class="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--line)] pb-2">
-      <div>
-        <p class="editor-label text-[var(--accent)]">Output</p>
-        <h2 class="text-base">Export timeline</h2>
-      </div>
-      <p class="text-[11px] text-[var(--muted)]">Offline · WebCodecs</p>
-    </header>
-
     <div class="export-grid grid min-w-0 gap-3">
       <fieldset disabled={!!job} class="min-w-0 border border-[var(--line)] bg-[var(--inset)] px-3 pb-3 disabled:opacity-70">
         <legend class="editor-label px-1">Video settings</legend>

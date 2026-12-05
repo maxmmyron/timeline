@@ -1,7 +1,8 @@
 import { get } from "svelte/store";
 import { v4 as uuid } from "uuid";
 import { audioClips, timelineTracks, trackTargets, videoClips } from "$lib/stores";
-import { isTrackLocked, nextClipZ, trackKind, trackMoveRange, trackRemovalDestination, type TimelineTrack, type TrackKind } from "$lib/timeline-tracks";
+import { nextClipZ, trackMoveRange, trackRemovalDestination, type TimelineTrack, type TrackKind } from "$lib/timeline-tracks";
+import { updateTimelineClip } from "$lib/timeline-edits";
 
 export function targetTrack(id: string) {
   const track = get(timelineTracks).find((item) => item.id === id);
@@ -54,12 +55,8 @@ function transferClips<T extends App.Clip>(clips: T[], moving: T[], trackId: str
 }
 
 export function moveClipToTrack(clip: Pick<App.Clip, "uuid" | "type">, trackId: string) {
-  const tracks = get(timelineTracks);
-  if (!tracks.some((track) => track.id === trackId && track.kind === trackKind(clip.type) && !track.locked)) return;
-  const move = <T extends App.Clip>(clips: T[]) => transferClips(clips, clips.filter((item) =>
-    item.uuid === clip.uuid && item.trackId !== trackId && !isTrackLocked(tracks, item.trackId)), trackId);
-  if (clip.type === "audio") audioClips.update(move);
-  else videoClips.update(move);
+  return updateTimelineClip(clip, (current, clips) => current.trackId === trackId ? undefined
+    : { ...current, trackId, timelineZ: nextClipZ(clips, trackId) });
 }
 
 export function removeTrack(id: string) {

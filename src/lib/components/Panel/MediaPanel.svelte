@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { audioClips, videoClips, selected, timelineTracks, trackTargets, uploaded } from "$lib/stores";
-  import { createClip } from "$lib/utils";
+  import { audioClips, videoClips, timelineTracks, trackTargets, uploaded } from "$lib/stores";
+  import { addMediaToTimeline, canAddMediaToTimeline, removeTimelineClipsUsingMedia } from "$lib/timeline-edits";
   import { createMediaFromFile, releaseMedia } from "$lib/loader";
   import { tick } from "svelte";
   import Icon from "../Icon.svelte";
-  import { isTrackLocked, trackLabel } from "$lib/timeline-tracks";
+  import { canEditTrack, trackKind, trackLabel } from "$lib/timeline-tracks";
 
   let uploadInput: HTMLInputElement;
   let dragDepth = 0;
@@ -13,14 +13,8 @@
   $: destinations = Object.fromEntries($timelineTracks.map((track) => [track.id, trackLabel(track)]));
   $: videoTarget = destinations[$trackTargets.video];
   $: audioTarget = destinations[$trackTargets.audio];
-  $: videoLocked = isTrackLocked($timelineTracks, $trackTargets.video);
-  $: audioLocked = isTrackLocked($timelineTracks, $trackTargets.audio);
   $: protectedMedia = new Set([...$videoClips, ...$audioClips]
-    .filter((clip) => isTrackLocked($timelineTracks, clip.trackId)).map((clip) => clip.media.uuid));
-
-  function blockedImport(type: App.MediaType, video: boolean, audio: boolean) {
-    return type === "video" ? video || audio : type === "audio" ? audio : video;
-  }
+    .filter((clip) => !canEditTrack($timelineTracks, clip.trackId, trackKind(clip.type))).map((clip) => clip.media.uuid));
 
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
 
@@ -33,23 +27,7 @@
   }
 
   function addClip(media: App.Media) {
-    if (blockedImport(media.type, videoLocked, audioLocked)) return;
-    if (media.type === "video") {
-      const video = createClip<"video">(media);
-      const audio = createClip<"audio">({ ...media, type: "audio" }, { offset: video.offset });
-      $videoClips = [...$videoClips, video];
-      $audioClips = [...$audioClips, audio];
-      $selected = [video.uuid, video.type];
-    } else if (media.type === "audio") {
-      const clip = createClip<"audio">(media);
-      $audioClips = [...$audioClips, clip];
-      $selected = [clip.uuid, clip.type];
-    } else {
-      // Image trims change the clip's duration, not the source or sibling clips.
-      const clip = createClip<"image">({ ...media });
-      $videoClips = [...$videoClips, clip];
-      $selected = [clip.uuid, clip.type];
-    }
+    if (!addMediaToTimeline(media)) return;
     announcement = `Added ${media.title} at the playhead on ${media.type === "video" ? `${videoTarget} and ${audioTarget}` : media.type === "audio" ? audioTarget : videoTarget}.`;
   }
 
@@ -58,9 +36,7 @@
     const usedBy = [...$videoClips, ...$audioClips].filter((clip) => clip.media.uuid === entry.uuid);
     if (usedBy.length && !window.confirm(`Remove ${entry.title} and its ${usedBy.length} timeline ${usedBy.length === 1 ? "clip" : "clips"}?`)) return;
 
-    if (usedBy.some((clip) => clip.uuid === $selected?.[0])) $selected = null;
-    $videoClips = $videoClips.filter((clip) => clip.media.uuid !== entry.uuid);
-    $audioClips = $audioClips.filter((clip) => clip.media.uuid !== entry.uuid);
+    if (!removeTimelineClipsUsingMedia(entry.uuid)) return;
     $uploaded = $uploaded.filter((item) => item.uuid !== entry.uuid);
     announcement = `Removed ${entry.title}.`;
     await tick();
@@ -128,7 +104,7 @@
               <p role="status" class="text-xs text-[var(--muted)]">Reading file…</p>
             {:then media}
               <p class="text-xs capitalize text-[var(--muted)]">{media.type}{media.type !== "image" ? ` · ${Number(media.duration.toFixed(2))} s` : ""}</p>
-              {@const blocked = blockedImport(media.type, videoLocked, audioLocked)}
+              {@const blocked = !canAddMediaToTimeline(media.type, $timelineTracks, $trackTargets)}
               <button type="button" class="editor-control mt-1.5 px-2 py-0.5 text-xs disabled:opacity-50" disabled={blocked} title={blocked ? "Choose an unlocked target track first" : undefined} on:click={() => addClip(media)}>Add at playhead</button>
               <span class="text-[10px] text-[var(--muted)]" title="Target tracks">{media.type === "video" ? `${videoTarget}/${audioTarget}` : media.type === "audio" ? audioTarget : videoTarget}{blocked ? " · locked" : ""}</span>
             {:catch error}

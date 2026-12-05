@@ -29,11 +29,11 @@
   if (event.key === "Escape" && !event.isComposing && !(event.target instanceof Element && event.target.closest("dialog[open]"))) $selected = null;
 }} />
 
-<Panel index="01" panels={["Media Browser"]}>
+<Panel panels={["Media Browser"]}>
   <MediaPanel />
 </Panel>
 
-<Panel index="02" panels={["Preview", "Export"]} bind:currentPanel>
+<Panel panels={["Preview", "Export"]} bind:currentPanel>
   {#if currentPanel === "Preview"}
     <Preview />
   {:else if currentPanel === "Export"}
@@ -42,7 +42,7 @@
   {/if}
 </Panel>
 
-<Panel index="03" panels={["Media Inspector"]}>
+<Panel panels={["Media Inspector"]}>
   {#if inspectedClip}
     {#key inspectedClip.uuid}
       <InspectorPanel clip={inspectedClip} />

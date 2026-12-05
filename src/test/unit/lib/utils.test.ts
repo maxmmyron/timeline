@@ -3,6 +3,13 @@ import { createAutomation, createClip, fitTimelineToProject, getClipDuration, ge
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+function videoClip(options: Pick<Partial<App.VideoClip>, "offset" | "start" | "end"> = {}) {
+  return createClip<"video">({
+    type: "video", duration: 10, title: "Video", uuid: "video",
+    dimensions: [640, 480], videoSrc: "blob:video", audioSrc: "blob:audio",
+  }, { offset: 0, ...options });
+}
+
 describe("clip trim hit testing", () => {
   it("recognizes both handles using the clip's viewport position", () => {
     expect(getClipTrimEdge(104, 100, 200)).toBe("left");
@@ -72,22 +79,18 @@ describe("timeline navigation", () => {
 
 describe("getCurrentClips", () => {
   it("should return null if no clips are found", () => {
-    const clips = [createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]})];
-
+    const clips = [videoClip()];
     expect(getCurrentClips(clips, 11)).toBeNull();
   });
 
   it("should return a string of clip UUIDs", () => {
-    const clips = [createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]})];
-
+    const clips = [videoClip()];
     expect(getCurrentClips(clips, 5)).toBe(clips[0].uuid);
   });
 });
 
 describe("getLastTimelineClip", () => {
-  beforeEach(() => {
-
-  });
+  afterEach(() => videoClips.set([]));
 
   it("should return null if no clips are found", () => {
     videoClips.set([]);
@@ -95,10 +98,7 @@ describe("getLastTimelineClip", () => {
   });
 
   it("should return the last clip in the timeline", () => {
-    videoClips.set([
-      createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}),
-      createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {offset: 5})
-    ]);
+    videoClips.set([videoClip(), videoClip({ offset: 5 })]);
 
     expect(getLastTimelineClip()).toBe(get(videoClips)[1]);
   });
@@ -106,31 +106,31 @@ describe("getLastTimelineClip", () => {
 
 describe("getClipDuration", () => {
   it("returns the duration of a clip", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]});
+    const clip = videoClip();
 
     expect(getClipDuration(clip)).toBe(10);
   });
 
   it("returns the duration of a clip with start and end offsets", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {start: 5, end: 4});
+    const clip = videoClip({ start: 5, end: 4 });
 
     expect(getClipDuration(clip)).toBe(1);
   });
 
   it("returns 0 when the start offset exceeds the clip duration", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {start: 11, end: 12});
+    const clip = videoClip({ start: 11, end: 12 });
 
     expect(getClipDuration(clip)).toBe(0);
   })
 
   it("returns 0 when the end offset exceeds the clip duration", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {start: 5, end: 12});
+    const clip = videoClip({ start: 5, end: 12 });
 
     expect(getClipDuration(clip)).toBe(0);
   });
 
   it("returns 0 when the sum of end offsets exceeds the clip duration", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {start: 5, end: 6});
+    const clip = videoClip({ start: 5, end: 6 });
 
     expect(getClipDuration(clip)).toBe(0);
   });
@@ -138,31 +138,31 @@ describe("getClipDuration", () => {
 
 describe("getClipEndPos", () => {
   it("returns the end position of a clip", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]});
+    const clip = videoClip();
 
     expect(getClipEndPos(clip)).toBe(10);
   });
 
   it("returns the end position of a clip with an offset", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {offset: 5});
+    const clip = videoClip({ offset: 5 });
 
     expect(getClipEndPos(clip)).toBe(15);
   });
 
   it("returns the end position of a clip with a start offset", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {start: 5});
+    const clip = videoClip({ start: 5 });
 
     expect(getClipEndPos(clip)).toBe(5);
   });
 
   it("returns the end position of a clip with a start and end offset", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {start: 5, end: 4});
+    const clip = videoClip({ start: 5, end: 4 });
 
     expect(getClipEndPos(clip)).toBe(1);
   });
 
   it("returns the end position of a clip with a time offset and edge offsets", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]}, {offset: 5, start: 1, end: 1});
+    const clip = videoClip({ offset: 5, start: 1, end: 1 });
 
     expect(getClipEndPos(clip)).toBe(13);
   })
@@ -170,19 +170,19 @@ describe("getClipEndPos", () => {
 
 describe("createClip", () => {
   it("creates an image clip", () => {
-    const clip = createClip<"image">({type: "image", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]});
+    const clip = createClip<"image">({ type: "image", duration: 10, title: "Still", uuid: "image", dimensions: [640, 480], videoSrc: "blob:image" });
 
     expect(clip.type).toBe("image");
   });
 
-  it("creates an video clip", () => {
-    const clip = createClip<"video">({type: "video", duration: 10, title: "", src: "", uuid: "", dimensions: [0,0]});
+  it("creates a video clip", () => {
+    const clip = videoClip();
 
     expect(clip.type).toBe("video");
   });
 
   it("creates an audio clip", () => {
-    const clip = createClip<"audio">({type: "audio", duration: 10, title: "", src: "", uuid: ""});
+    const clip = createClip<"audio">({ type: "audio", duration: 10, title: "Audio", uuid: "audio", audioSrc: "blob:audio" });
 
     expect(clip.type).toBe("audio");
   });

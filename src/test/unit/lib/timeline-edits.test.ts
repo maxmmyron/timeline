@@ -2,8 +2,10 @@ import { get } from "svelte/store";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEffect, sampleEffects } from "$lib/effects";
 import { getClipSourceTime } from "$lib/playback";
-import { audioClips, selected, videoClips } from "$lib/stores";
-import { deleteSelectedClip, duplicateSelectedClip, getClipBoundary, splitClip, splitTimelineClip, toggleClipSelection } from "$lib/timeline-edits";
+import { audioClips, selected, time, timelineTracks, trackTargets, videoClips } from "$lib/stores";
+import { addMediaToTimeline, deleteSelectedClip, duplicateSelectedClip, getClipBoundary, removeTimelineClipsUsingMedia, splitClip, splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
+import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
+import { addTrack, moveClipToTrack, toggleTrack } from "$lib/track-edits";
 import { createClip, getClipDuration, lerpAutomation } from "$lib/utils";
 
 const makeVideo = () => createClip<"video">({
@@ -16,6 +18,9 @@ afterEach(() => {
   videoClips.set([]);
   audioClips.set([]);
   selected.set(null);
+  time.set(0);
+  timelineTracks.set([...DEFAULT_TRACKS]);
+  trackTargets.set({ ...DEFAULT_TRACK_TARGETS });
 });
 
 describe("timeline slicing", () => {
@@ -57,6 +62,88 @@ describe("timeline slicing", () => {
     expect(last).toBe(other);
     expect(left.uuid).toBe(clip.uuid);
     expect(get(selected)).toEqual([right.uuid, "audio"]);
+  });
+});
+
+describe("guarded timeline edits", () => {
+  it("reads the latest clip and preserves other fields when applying a stale gesture", () => {
+    const clip = makeVideo();
+    const other = makeVideo();
+    videoClips.set([clip, other]);
+    expect(updateTimelineClip(clip, (current) => ({ ...current, start: 3 }))).toBe(true);
+    expect(updateTimelineClip(clip, (current) => ({ ...current, offset: 5 }))).toBe(true);
+    expect(clip).toMatchObject({ offset: 4, start: 2 });
+    expect(get(videoClips)[0]).toMatchObject({ offset: 5, start: 3 });
+    expect(get(videoClips)[1]).toBe(other);
+    expect(splitTimelineClip(clip, 5.5)).toBe(true);
+    expect(get(videoClips)[1]).toMatchObject({ offset: 5.5, start: 3.5 });
+  });
+
+  it("rejects updates, cuts and duplicates after a stale clip moves to a locked track", () => {
+    const clip = makeVideo();
+    videoClips.set([clip]);
+    const track = addTrack("video");
+    expect(moveClipToTrack(clip, track.id)).toBe(true);
+    toggleTrack(track.id, "locked");
+    const selection: [string, App.MediaType] = [clip.uuid, clip.type];
+    selected.set(selection);
+    const before = get(videoClips);
+    expect(updateTimelineClip(clip, () => { throw new Error("Must not edit a locked clip"); })).toBe(false);
+    expect(splitTimelineClip(clip, 6)).toBe(false);
+    duplicateSelectedClip();
+    deleteSelectedClip(new KeyboardEvent("keydown", { key: "Delete", cancelable: true }));
+    expect(get(videoClips)).toBe(before);
+    expect(get(selected)).toBe(selection);
+  });
+
+  it("does not write or change selection for a missing clip", () => {
+    const clip = makeAudio();
+    const before = get(audioClips);
+    const selection: [string, App.MediaType] = [clip.uuid, clip.type];
+    selected.set(selection);
+    expect(splitTimelineClip(clip, 3)).toBe(false);
+    expect(updateTimelineClip(clip, (current) => ({ ...current, pan: 1 }))).toBe(false);
+    expect(get(audioClips)).toBe(before);
+    expect(get(selected)).toBe(selection);
+  });
+
+  it("adds both parts of a video import only when both targets are editable", () => {
+    const source = makeVideo().media;
+    const video = addTrack("video");
+    const audio = addTrack("audio");
+    const other = makeAudio();
+    audioClips.set([other]);
+    selected.set([other.uuid, other.type]);
+    time.set(3);
+    toggleTrack(audio.id, "locked");
+    expect(addMediaToTimeline(source)).toBe(false);
+    expect(get(videoClips)).toEqual([]);
+    expect(get(audioClips)).toEqual([other]);
+    expect(get(selected)).toEqual([other.uuid, other.type]);
+    toggleTrack(audio.id, "locked");
+    expect(addMediaToTimeline(source)).toBe(true);
+    const [clip] = get(videoClips);
+    expect(clip).toMatchObject({ offset: 3, trackId: video.id });
+    expect(get(audioClips)[1]).toMatchObject({ offset: 3, trackId: audio.id, media: { uuid: source.uuid } });
+    expect(get(selected)).toEqual([clip.uuid, "video"]);
+  });
+
+  it("does not partially remove a source that is used on a locked track", () => {
+    const source = makeVideo().media;
+    addMediaToTimeline(source);
+    const other = makeAudio();
+    audioClips.update((clips) => [...clips, other]);
+    const video = get(videoClips), audio = get(audioClips), selection = get(selected);
+    toggleTrack(DEFAULT_TRACK_TARGETS.audio, "locked");
+    expect(removeTimelineClipsUsingMedia(source.uuid)).toBe(false);
+    expect(get(videoClips)).toBe(video);
+    expect(get(audioClips)).toBe(audio);
+    expect(get(selected)).toBe(selection);
+    toggleTrack(DEFAULT_TRACK_TARGETS.audio, "locked");
+    expect(removeTimelineClipsUsingMedia(source.uuid)).toBe(true);
+    expect(get(videoClips)).toEqual([]);
+    expect(get(audioClips)).toEqual([other]);
+    expect(get(selected)).toBeNull();
   });
 });
 

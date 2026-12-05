@@ -66,9 +66,12 @@ describe("timeline tracks", () => {
     moveClipToTrack(clip, DEFAULT_TRACK_TARGETS.audio);
     expect(get(videoClips)[0]).toBe(clip);
     const v = addTrack("video");
-    moveClipToTrack(clip, v.id);
+    const sibling = { ...image(), timelineZ: 10 };
+    videoClips.set([clip, sibling]);
+    expect(moveClipToTrack(clip, v.id)).toBe(true);
     const moved = get(videoClips)[0];
-    expect(moved).toMatchObject({ trackId: v.id, uuid: clip.uuid, offset: 1, start: 0, end: 0 });
+    expect(moved).toMatchObject({ trackId: v.id, uuid: clip.uuid, offset: 1, start: 0, end: 0, timelineZ: 11 });
+    expect(get(videoClips)[1]).toBe(sibling);
     expect(get(selected)).toEqual([clip.uuid, clip.type]);
     expect(duplicateClip(moved).trackId).toBe(v.id);
     expect(splitClip(moved, 2)?.map(({ trackId }) => trackId)).toEqual([v.id, v.id]);
@@ -119,6 +122,24 @@ describe("timeline tracks", () => {
 
     toggleTrack(clip.trackId, "locked");
     expect(splitTimelineClip(clip, 2)).toBe(true);
+  });
+
+  it("rejects transfers from stale clip references in locked lanes and into missing or locked destinations", () => {
+    const clip = image();
+    videoClips.set([clip]);
+    selected.set([clip.uuid, clip.type]);
+    const newTrack = addTrack("video");
+    const target = addTrack("video");
+    expect(moveClipToTrack(clip, newTrack.id)).toBe(true);
+    const before = get(videoClips);
+    toggleTrack(newTrack.id, "locked");
+    expect(moveClipToTrack(clip, target.id)).toBe(false);
+    toggleTrack(newTrack.id, "locked");
+    toggleTrack(target.id, "locked");
+    expect(moveClipToTrack(clip, target.id)).toBe(false);
+    expect(moveClipToTrack(clip, "removed-track")).toBe(false);
+    expect(get(videoClips)).toBe(before);
+    expect(get(selected)).toEqual([clip.uuid, clip.type]);
   });
 
   it("rehomes clips from removed tracks in layer order and keeps one track of each kind", () => {

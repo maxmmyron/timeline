@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { audioClips, paused, time, timelineTracks } from "$lib/stores";
+  import { paused, time, timelineTracks } from "$lib/stores";
   import { getClipDuration, lerpAutomation } from "$lib/utils";
   import { onDestroy } from "svelte";
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
@@ -13,16 +13,17 @@
   import NodePanel from "./NodePanel.svelte";
   import { isTrackLocked, trackKind, trackLabel } from "$lib/timeline-tracks";
   import { moveClipToTrack } from "$lib/track-edits";
+  import { updateTimelineClip } from "$lib/timeline-edits";
 
   export let clip: App.Clip;
 
-  const id = clip.uuid;
-  let volume = clip.type === "audio" ? clip.volume : null;
+  // The controls mutate their bound automation, so keep the draft separate from the store.
+  let volume = clip.type === "audio" ? structuredClone(clip.volume) : null;
   let pan = clip.type === "audio" ? clip.pan : 0;
   let volumeOpen = false;
 
   $: locked = isTrackLocked($timelineTracks, clip.trackId);
-  $: if (locked) volumeOpen = false;
+  $: if (locked) resetAudioDraft();
   $: if (volume && !locked) saveAudio(volume, pan);
   $: if (volumeOpen && !locked) claimAutomationKey(keyVolume);
   else releaseAutomationKey(keyVolume);
@@ -35,8 +36,16 @@
     volume = keyAutomationAt(volume, $time - clip.offset, lerpAutomation(volume, clip.offset, $time));
   }
 
+  function resetAudioDraft() {
+    volumeOpen = false;
+    if (clip.type === "audio") {
+      volume = structuredClone(clip.volume);
+      pan = clip.pan;
+    }
+  }
+
   function saveAudio(value: App.AudioClip["volume"], balance: number) {
-    audioClips.update((clips) => clips.map((item) => item.uuid === id ? { ...item, volume: value, pan: balance } : item));
+    if (clip.type === "audio") updateTimelineClip(clip, (current) => ({ ...current, volume: structuredClone(value), pan: balance }));
   }
 </script>
 
@@ -86,7 +95,7 @@
             <h3>Automation: Volume</h3>
             <IconButton name="Close" alt="Close volume automation" on:click={() => (volumeOpen = false)} />
           </div>
-          <AutomationGraph bind:automation={volume} />
+          <AutomationGraph bind:automation={volume} addPlayheadKey={keyVolume} />
         </section>
       {/if}
     {/if}

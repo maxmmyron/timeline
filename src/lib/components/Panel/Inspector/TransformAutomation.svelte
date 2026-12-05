@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { openTransformAutomation, paused, recordTransformDrags, time, videoClips } from "$lib/stores";
+  import { openTransformAutomation, paused, recordTransformDrags, time } from "$lib/stores";
   import { editTransform, replaceTransformTrack, transformTrack, type TransformChannel, type VisualClip } from "$lib/transform-automation";
   import { lerpAutomation } from "$lib/utils";
   import Icon from "$lib/components/Icon.svelte";
   import AutomationCurve from "../AutomationCurve.svelte";
   import type { EffectPoint } from "$lib/effects";
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
+  import { updateTimelineClip } from "$lib/timeline-edits";
 
   export let clip: VisualClip;
   const id = clip.uuid;
@@ -58,8 +59,8 @@
     update((item) => replaceTransformTrack(item, channel, editTransform(transformTrack(item, channel), elapsed, sample, true)));
   }
 
-  function update(change: (clip: VisualClip) => VisualClip) {
-    videoClips.update((clips) => clips.map((item) => item.uuid === id ? change(item) : item));
+  function update(change: (clip: Readonly<VisualClip>) => VisualClip) {
+    updateTimelineClip(clip, change);
   }
 
   function editPoints(channel: TransformChannel, points: EffectPoint[]) {

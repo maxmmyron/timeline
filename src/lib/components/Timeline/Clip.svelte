@@ -10,7 +10,7 @@
     pointerMode,
   } from "$lib/stores";
   import { CLIP_TRIM_HANDLE_WIDTH, getClipDuration, getClipEndPos, getClipTrimEdge } from "$lib/utils";
-  import { splitTimelineClip, toggleClipSelection } from "$lib/timeline-edits";
+  import { splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
   import { moveClipToTrack } from "$lib/track-edits";
   import { nextClipZ } from "$lib/timeline-tracks";
 
@@ -62,86 +62,45 @@
   const moveClip = (e: PointerEvent) => {
     const offsetPos = e.clientX - getTimelineLeft() - moveOffset + $scroll;
     const offset = Math.max(0, offsetPos / $scaleFactor);
-
-    // update offset of clip with new offset, snapping if possible
-    clip.offset = e.shiftKey ? offset : Math.max(0, snapOnMove(offset));
-
-    // reassign to trigger reactivity
-    if (clip.media.type === "audio") $audioClips = [...$audioClips];
-    else $videoClips = [...$videoClips];
+    const snapped = e.shiftKey ? offset : Math.max(0, snapOnMove(offset));
+    return updateTimelineClip(clip, (current, clips) => ({
+      ...current,
+      offset: snapped,
+      timelineZ: movedHorizontally ? current.timelineZ : nextClipZ(clips, current.trackId),
+    }));
   };
 
-  const resizeClip = (e: PointerEvent) => {
+  const resizeClip = (e: PointerEvent, edge: ResizeMode) => {
     const dt = (e.clientX - initial.x) / $scaleFactor;
+    const { offset, start, end, duration } = initial;
 
-    let offset, start, end, duration;
-
-    // if we're working with an image, there's a few special rules we need to
-    // follow. in particular, images don't use the start and end properties;
-    // rather, they solely use offset and duration. likewise, images don't have
-    // defined durations, which means it can change!
-    if (clip.media.type === "image") {
-      const threshold = snapThreshold;
-      const minDuration = Math.min(initial.duration, 1 / 60);
-
-      // if we're resizing the left side of the clip, we need to change the
-      // offset and duration of the clip
-      if (resizeMode === "left") {
-        const right = initial.offset + initial.duration;
-        offset = initial.offset + dt;
-        if (!e.shiftKey && Math.abs(offset - $time) < threshold) offset = $time;
-        clip.offset = Math.min(right - minDuration, Math.max(0, offset));
-        clip.media.duration = right - clip.offset;
-      }
-      // if we're resizing the right side of the clip, we need to change the
-      // duration of the clip
-      else if (resizeMode === "right") {
-        duration = Math.max(0, initial.duration + dt);
-
-        const dist = Math.abs(duration - ($time - initial.offset));
-        if (!e.shiftKey && dist < threshold) {
-          duration = $time - initial.offset;
+    updateTimelineClip(clip, (current) => {
+      // Stills change their own duration; audio and video trim the source.
+      if (current.type === "image") {
+        const minDuration = Math.min(duration, 1 / 60);
+        if (edge === "left") {
+          const right = offset + duration;
+          const candidate = offset + dt;
+          const snapped = !e.shiftKey && Math.abs(candidate - $time) < snapThreshold ? $time : candidate;
+          const nextOffset = Math.min(right - minDuration, Math.max(0, snapped));
+          return { ...current, offset: nextOffset, media: { ...current.media, duration: right - nextOffset } };
         }
-        clip.media.duration = Math.max(minDuration, duration);
+        const candidate = Math.max(0, duration + dt);
+        const snapped = !e.shiftKey && Math.abs(candidate - ($time - offset)) < snapThreshold ? $time - offset : candidate;
+        return { ...current, media: { ...current.media, duration: Math.max(minDuration, snapped) } };
       }
-      $videoClips = [...$videoClips];
-      return;
-    }
 
-    // we're otherwise working with an audio or video clip. these have defined
-    // durations which are static, and their bounds are defined by start and end
-    // properties.
-    const minDuration = Math.min(1 / 60, initial.duration - initial.start - initial.end);
-    let snap: [number, number];
-    if (resizeMode === "left") {
-      start = Math.min(
-        Math.max(0, initial.start - initial.offset, initial.start + dt),
-        initial.duration - initial.end - minDuration
-      );
-
-      offset = initial.offset + start - initial.start;
-
-      if (e.shiftKey) snap = [offset, start];
-      else snap = snapOnResize("left", offset, start);
-
-      clip.offset = snap[0];
-      clip.start = snap[1];
-    } else if (resizeMode === "right") {
-      end = Math.min(
-        Math.max(0, initial.end - dt),
-        initial.duration - initial.start - minDuration
-      );
-
-      if (e.shiftKey) snap = [initial.offset, end];
-      else snap = snapOnResize("right", initial.offset, end);
-
-      clip.offset = snap[0];
-      clip.end = snap[1];
-    }
-
-    // reassign to trigger reactivity
-    if (clip.media.type === "audio") $audioClips = [...$audioClips];
-    else $videoClips = [...$videoClips];
+      const minDuration = Math.min(1 / 60, duration - start - end);
+      if (edge === "left") {
+        const nextStart = Math.min(Math.max(0, start - offset, start + dt), duration - end - minDuration);
+        const nextOffset = offset + nextStart - start;
+        const [snappedOffset, snappedStart] = e.shiftKey ? [nextOffset, nextStart] : snapOnResize(edge, nextOffset, nextStart);
+        return { ...current, offset: snappedOffset, start: snappedStart };
+      }
+      const nextEnd = Math.min(Math.max(0, end - dt), duration - start - minDuration);
+      const [snappedOffset, snappedEnd] = e.shiftKey ? [offset, nextEnd] : snapOnResize(edge, offset, nextEnd);
+      return { ...current, offset: snappedOffset, end: snappedEnd };
+    });
   };
 
   /**
@@ -284,7 +243,7 @@
   }}
   on:pointermove={(e) => {
     if (locked || e.pointerId !== activePointer) return;
-    if (resizeMode) resizeClip(e);
+    if (resizeMode) resizeClip(e, resizeMode);
     else {
       const horizontally = Math.abs(e.clientX - dragStartX) >= 3;
       if (!dragging && !horizontally && Math.abs(e.clientY - dragStartY) < 3) return;
@@ -294,11 +253,7 @@
         $selected = [clip.uuid, clip.type];
       }
       onDropTrack(getDropTrack(clip, e.clientX, e.clientY));
-      if (horizontally || movedHorizontally) {
-        if (!movedHorizontally) clip.timelineZ = nextClipZ(siblings, clip.trackId);
-        movedHorizontally = true;
-        moveClip(e);
-      }
+      if ((horizontally || movedHorizontally) && moveClip(e)) movedHorizontally = true;
     }
   }}
   on:pointerup={(e) => {

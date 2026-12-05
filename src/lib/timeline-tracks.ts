@@ -23,6 +23,9 @@ export function clipsOnEnabledTracks<T extends App.Clip>(clips: readonly T[], tr
 
 export const isTrackLocked = (tracks: readonly TimelineTrack[], id: string) => tracks.some((track) => track.id === id && track.locked);
 
+export const canEditTrack = (tracks: readonly TimelineTrack[], id: string, kind: TrackKind) =>
+  tracks.some((track) => track.id === id && track.kind === kind && !track.locked);
+
 export function trackMoveRange(tracks: readonly TimelineTrack[], index: number) {
   const track = tracks[index];
   if (!track || track.locked) return { first: index, last: index };

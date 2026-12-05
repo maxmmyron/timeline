@@ -8,6 +8,7 @@
   import TimelineLayers from "./TimelineLayers.svelte";
   import { clipsOnEnabledTracks, isTrackLocked } from "$lib/timeline-tracks";
   import { clampPreviewPan, wheelPreview, type PreviewCamera } from "$lib/preview-camera";
+  import { updateTimelineClip } from "$lib/timeline-edits";
 
   const corners = ["nw", "ne", "sw", "se"] as const;
   const cornerNames = { nw: "top left", ne: "top right", sw: "bottom left", se: "bottom right" };
@@ -90,11 +91,11 @@
     if (resize && Math.abs(next.height - before.height) > 1e-6) {
       matrix[3] = editTransform(matrix[3], elapsed, lerpAutomation(matrix[3], clip.offset, at) * next.height / before.height, record);
     }
-    updateVisual(clip.uuid, { matrix });
+    updateVisual(clip, { matrix });
   }
 
-  function updateVisual(id: string, changes: Partial<App.VisualTransform>) {
-    videoClips.update((clips) => clips.map((clip) => clip.uuid === id && !isTrackLocked($timelineTracks, clip.trackId) ? { ...clip, ...changes } : clip));
+  function updateVisual(clip: Pick<App.VideoClip | App.ImageClip, "uuid" | "type">, changes: Partial<App.VisualTransform>) {
+    updateTimelineClip(clip, (current) => ({ ...current, ...changes }));
   }
 
   function moveDrag(event: PointerEvent) {
@@ -120,7 +121,7 @@
       state.total += angleDelta(state.previous, angle);
       state.previous = angle;
       const angleValue = event.shiftKey ? Math.round(state.total / 15) * 15 : state.total;
-      updateVisual(drag.target.uuid, { rotation: editTransform(rotationTrack(drag.target), at - drag.target.offset, angleValue, record) });
+      updateVisual(drag.target, { rotation: editTransform(rotationTrack(drag.target), at - drag.target.offset, angleValue, record) });
       return;
     }
     const delta = { x: dx / scale, y: dy / scale };
@@ -176,7 +177,7 @@
     event.preventDefault();
     $paused = true;
     const step = event.shiftKey ? 15 : 1;
-    updateVisual(active.uuid, { rotation: editTransform(rotationTrack(active), $time - active.offset, rotation + (event.key === "ArrowRight" ? step : -step), !!recording) });
+    updateVisual(active, { rotation: editTransform(rotationTrack(active), $time - active.offset, rotation + (event.key === "ArrowRight" ? step : -step), !!recording) });
   }
 </script>
 
@@ -229,7 +230,7 @@
           <span class="block" style:transform="rotate({-rotation}deg)" aria-hidden="true">↻</span>
         </button>
         <button type="button" data-aspect-lock class="editor-control pointer-events-auto absolute -top-2.5 left-full ml-2 grid h-5 w-5 place-items-center p-0.5" style:transform="rotate({-rotation}deg)" aria-label="Lock aspect ratio" aria-pressed={aspectLocked} title={aspectLocked ? "Unlock aspect ratio" : "Lock aspect ratio"} on:click={() => {
-          if (active) updateVisual(active.uuid, { lockAspectRatio: !aspectLocked });
+          if (active) updateVisual(active, { lockAspectRatio: !aspectLocked });
         }}>
           <Icon name={aspectLocked ? "Link" : "Unlink"} color="currentColor" />
         </button>

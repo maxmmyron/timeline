@@ -1,9 +1,47 @@
 import { v4 as uuid } from "uuid";
 import { effectProgress } from "$lib/effects";
-import { audioClips, selected, timelineTracks, videoClips } from "$lib/stores";
-import { getClipDuration, getClipEndPos } from "$lib/utils";
-import { get } from "svelte/store";
-import { isTrackLocked } from "$lib/timeline-tracks";
+import { audioClips, selected, timelineTracks, trackTargets, videoClips } from "$lib/stores";
+import { createClip, getClipDuration, getClipEndPos } from "$lib/utils";
+import { get, type Writable } from "svelte/store";
+import { canEditTrack, trackKind, type TimelineTrack, type TrackKind } from "$lib/timeline-tracks";
+
+type ClipRef<K extends App.MediaType = App.MediaType> = { uuid: string; type: K };
+
+function replaceTimelineClip<K extends App.MediaType>(
+  ref: ClipRef<K>,
+  replace: (clip: Readonly<App.Clip<K>>, kindClips: readonly App.Clip[]) => readonly App.Clip<K>[] | undefined,
+) {
+  const tracks = get(timelineTracks);
+  const kind = trackKind(ref.type);
+
+  function replaceIn<T extends App.Clip>(store: Writable<T[]>) {
+    const clips = get(store);
+    const matches = (clip: T): clip is T & App.Clip<K> => clip.uuid === ref.uuid && clip.type === ref.type;
+    const current = clips.find(matches);
+    if (!current || !canEditTrack(tracks, current.trackId, kind)) return;
+
+    const replacements = replace(current, clips);
+    if (!replacements || (replacements.length === 1 && replacements[0] === current)) return;
+    // A replacement must stay in the same media store and on a compatible unlocked track.
+    const next = replacements.filter((clip): clip is T & App.Clip<K> =>
+      clip.type === current.type && canEditTrack(tracks, clip.trackId, kind));
+    if (next.length !== replacements.length) return;
+    store.set(clips.flatMap((clip) => clip === current ? next : [clip]));
+    return next;
+  }
+
+  return kind === "audio" ? replaceIn(audioClips) : replaceIn(videoClips);
+}
+
+export function updateTimelineClip<K extends App.MediaType>(
+  ref: ClipRef<K>,
+  update: (clip: Readonly<App.Clip<K>>, kindClips: readonly App.Clip[]) => App.Clip<K> | undefined,
+) {
+  return replaceTimelineClip(ref, (clip, clips) => {
+    const next = update(clip, clips);
+    if (next?.uuid === ref.uuid) return [next];
+  }) !== undefined;
+}
 
 export function toggleClipSelection(current: string | undefined, clip: Pick<App.Clip, "uuid" | "type">): [string, App.MediaType] | null {
   return current === clip.uuid ? null : [clip.uuid, clip.type];
@@ -47,20 +85,9 @@ export function duplicateClip<T extends App.Clip>(clip: T): T {
 export function duplicateSelectedClip() {
   const selection = get(selected);
   if (!selection) return;
-  const [id, type] = selection;
-  if (type === "audio") {
-    const clip = get(audioClips).find((item) => item.uuid === id);
-    if (!clip || isTrackLocked(get(timelineTracks), clip.trackId)) return;
-    const copy = duplicateClip(clip);
-    audioClips.update((clips) => clips.flatMap((item) => item.uuid === id ? [item, copy] : [item]));
-    selected.set([copy.uuid, type]);
-  } else {
-    const clip = get(videoClips).find((item) => item.uuid === id);
-    if (!clip || isTrackLocked(get(timelineTracks), clip.trackId)) return;
-    const copy = duplicateClip(clip);
-    videoClips.update((clips) => clips.flatMap((item) => item.uuid === id ? [item, copy] : [item]));
-    selected.set([copy.uuid, type]);
-  }
+  const [uuid, type] = selection;
+  const parts = replaceTimelineClip({ uuid, type }, (clip) => [clip, duplicateClip(clip)]);
+  if (parts) selected.set([parts[1].uuid, type]);
 }
 
 export function getClipBoundary(clips: readonly App.Clip[], at: number, direction: -1 | 1) {
@@ -74,19 +101,10 @@ export function getClipBoundary(clips: readonly App.Clip[], at: number, directio
   return best;
 }
 
-export function splitTimelineClip(clip: App.Clip, at: number) {
-  if (isTrackLocked(get(timelineTracks), clip.trackId)) return false;
-  if (clip.type === "audio") {
-    const parts = splitClip(clip, at);
-    if (!parts) return false;
-    audioClips.update((clips) => clips.flatMap((item) => item.uuid === clip.uuid ? parts : [item]));
-    selected.set([parts[1].uuid, clip.type]);
-  } else {
-    const parts = splitClip(clip, at);
-    if (!parts) return false;
-    videoClips.update((clips) => clips.flatMap((item) => item.uuid === clip.uuid ? parts : [item]));
-    selected.set([parts[1].uuid, clip.type]);
-  }
+export function splitTimelineClip(ref: ClipRef, at: number) {
+  const parts = replaceTimelineClip(ref, (clip) => splitClip(clip, at) ?? undefined);
+  if (!parts) return false;
+  selected.set([parts[1].uuid, ref.type]);
   return true;
 }
 
@@ -97,10 +115,49 @@ export function deleteSelectedClip(event: KeyboardEvent) {
   const selection = get(selected);
   if (!selection) return;
   event.preventDefault();
-  const [id, type] = selection;
-  const clip = (type === "audio" ? get(audioClips) : get(videoClips)).find((item) => item.uuid === id);
-  if (clip && isTrackLocked(get(timelineTracks), clip.trackId)) return;
-  selected.set(null);
-  if (type === "audio") audioClips.update((clips) => clips.filter((clip) => clip.uuid !== id));
-  else videoClips.update((clips) => clips.filter((clip) => clip.uuid !== id));
+  const [uuid, type] = selection;
+  if (replaceTimelineClip({ uuid, type }, () => [])) selected.set(null);
+}
+
+export function canAddMediaToTimeline(type: App.MediaType, tracks: readonly TimelineTrack[], targets: Record<TrackKind, string>) {
+  const kind = trackKind(type);
+  return canEditTrack(tracks, targets[kind], kind) && (type !== "video" || canEditTrack(tracks, targets.audio, "audio"));
+}
+
+export function addMediaToTimeline(media: App.Media) {
+  const tracks = get(timelineTracks);
+  const targets = get(trackTargets);
+  if (!canAddMediaToTimeline(media.type, tracks, targets)) return false;
+
+  if (media.type === "audio") {
+    const clip = createClip<"audio">(media, { trackId: targets.audio });
+    audioClips.update((clips) => [...clips, clip]);
+    selected.set([clip.uuid, clip.type]);
+  } else if (media.type === "video") {
+    const clip = createClip<"video">(media, { trackId: targets.video });
+    const audio = createClip<"audio">({ ...media, type: "audio" }, { trackId: targets.audio, offset: clip.offset });
+    videoClips.update((clips) => [...clips, clip]);
+    audioClips.update((clips) => [...clips, audio]);
+    selected.set([clip.uuid, clip.type]);
+  } else {
+    const clip = createClip<"image">({ ...media }, { trackId: targets.video });
+    videoClips.update((clips) => [...clips, clip]);
+    selected.set([clip.uuid, clip.type]);
+  }
+  return true;
+}
+
+export function removeTimelineClipsUsingMedia(mediaId: string) {
+  const video = get(videoClips);
+  const audio = get(audioClips);
+  const usesMedia = (clip: App.Clip) => clip.media.uuid === mediaId;
+  const affected = [...video, ...audio].filter(usesMedia);
+  const tracks = get(timelineTracks);
+  if (affected.some((clip) => !canEditTrack(tracks, clip.trackId, trackKind(clip.type)))) return false;
+
+  const selection = get(selected);
+  if (selection && affected.some((clip) => clip.uuid === selection[0])) selected.set(null);
+  if (video.some(usesMedia)) videoClips.set(video.filter((clip) => !usesMedia(clip)));
+  if (audio.some(usesMedia)) audioClips.set(audio.filter((clip) => !usesMedia(clip)));
+  return true;
 }

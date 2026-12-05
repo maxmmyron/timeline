@@ -1,11 +1,12 @@
 <script lang="ts">
   import AutomationCurve from "./AutomationCurve.svelte";
-  import { audioClips, paused, time, videoClips } from "$lib/stores";
+  import { paused, time } from "$lib/stores";
   import { clipProgress, createEffect, effectKinds, effectLabels, effectProgress, sampleCurve, type ClipEffect, type EffectKind } from "$lib/effects";
   import { updateScrubberAndScroll } from "$lib/utils";
   import { onDestroy } from "svelte";
   import { getClipSourceTime } from "$lib/playback";
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
+  import { updateTimelineClip } from "$lib/timeline-edits";
 
 
   export let current: App.Clip;
@@ -33,21 +34,26 @@
 
   onDestroy(() => releaseAutomationKey(keyPlayhead));
 
-  function save(effects: ClipEffect[]) {
-    const id = current.uuid;
-    if (current.type === "audio") audioClips.update((clips) => clips.map((clip) => clip.uuid === id ? { ...clip, effects } : clip));
-    else videoClips.update((clips) => clips.map((clip) => clip.uuid === id ? { ...clip, effects } : clip));
+  function save(change: (effects: readonly ClipEffect[]) => ClipEffect[] | undefined) {
+    return updateTimelineClip(current, (clip) => {
+      const effects = change(clip.effects ?? []);
+      if (effects) return { ...clip, effects };
+    });
   }
 
   function edit(id: string, patch: Partial<ClipEffect>) {
-    save(effects.map((effect) => effect.id === id ? { ...effect, ...patch } : effect));
+    save((effects) => effects.map((effect) => effect.id === id ? { ...effect, ...patch } : effect));
   }
 
-  function move(index: number, direction: number) {
-    const reordered = [...effects];
-    const [effect] = reordered.splice(index, 1);
-    reordered.splice(index + direction, 0, effect);
-    save(reordered);
+  function move(id: string, direction: -1 | 1) {
+    save((effects) => {
+      const from = effects.findIndex((effect) => effect.id === id);
+      const to = from + direction;
+      if (from < 0 || !effects[to]) return;
+      const reordered = [...effects];
+      [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+      return reordered;
+    });
   }
 </script>
 
@@ -60,8 +66,7 @@
     }}>Cue clip</button>
     <form class="flex shrink-0 gap-1" on:submit|preventDefault={() => {
       const effect = createEffect(nextKind);
-      save([...effects, effect]);
-      selectEffect(effect.id);
+      if (save((effects) => [...effects, effect])) selectEffect(effect.id);
     }}>
       <select class="editor-control px-1 py-0.5" aria-label="Filter to add" bind:value={nextKind}>
         {#each effectKinds(current.type) as kind}
@@ -88,12 +93,13 @@
       <div class="mt-2 border border-[var(--line)] p-2">
         <div class="mb-2 flex flex-wrap items-center gap-1">
           <h3 class="mr-auto">{effectLabels[active.kind]}</h3>
-          <button class="editor-control px-1.5" type="button" disabled={index === 0} aria-label="Move filter earlier" on:click={() => move(index, -1)}>←</button>
-          <button class="editor-control px-1.5" type="button" disabled={index === effects.length - 1} aria-label="Move filter later" on:click={() => move(index, 1)}>→</button>
+          <button class="editor-control px-1.5" type="button" disabled={index === 0} aria-label="Move filter earlier" on:click={() => move(active.id, -1)}>←</button>
+          <button class="editor-control px-1.5" type="button" disabled={index === effects.length - 1} aria-label="Move filter later" on:click={() => move(active.id, 1)}>→</button>
           <button class="editor-control px-1.5" type="button" aria-pressed={!active.enabled} on:click={() => edit(active.id, { enabled: !active.enabled })}>Bypass</button>
           <button class="editor-control px-1.5" type="button" on:click={() => {
-            save(effects.filter(({ id }) => id !== active.id));
-            selectEffect(effects[index + 1]?.id ?? effects[index - 1]?.id ?? null);
+            if (save((effects) => effects.filter(({ id }) => id !== active.id))) {
+              selectEffect(effects[index + 1]?.id ?? effects[index - 1]?.id ?? null);
+            }
           }}>Remove filter</button>
         </div>
         {#key active.id}
