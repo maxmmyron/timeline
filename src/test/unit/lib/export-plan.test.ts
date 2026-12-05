@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleClipFrame } from "$lib/clip-frame";
+import { getTimelineEnd } from "$lib/clip-timing";
+import { clipsInRenderOrder, DEFAULT_TRACKS } from "$lib/timeline-tracks";
 import { createEffect } from "$lib/effects";
 import { outputFrameCount, planExport } from "$lib/export-plan";
 import { createAutomation, createClip } from "$lib/utils";
@@ -35,6 +37,33 @@ describe("export planning", () => {
     expect(planExport([still()], 1920, 1080, 1, settings)).toMatchObject(settings);
     for (const fps of [0, 121, Infinity, NaN]) {
       expect(() => planExport([still()], 1920, 1080, 1, { ...settings, fps })).toThrow("frame rate");
+    }
+  });
+
+  it("shares output ordering with Preview but gets the end from all nonempty clips", () => {
+    const tracks = [
+      { ...DEFAULT_TRACKS[0], locked: true },
+      { ...DEFAULT_TRACKS[0], id: "hidden-video", enabled: false },
+      { ...DEFAULT_TRACKS[1], enabled: false },
+    ];
+    const image = still();
+    const hidden = { ...still(), trackId: "hidden-video", offset: 20 };
+    const muted = { ...audio(), offset: 25 };
+    const empty = { ...still(), offset: 100, end: 5 };
+    const clips = [hidden, muted, image, empty];
+    const plan = planExport(clips, 1280, 720, 1, { format: "auto", fps: 29.97, interpolate: true }, tracks);
+    expect(plan.duration).toBe(getTimelineEnd(clips));
+    expect(plan.duration).toBe(32);
+    expect(outputFrameCount(plan.duration, plan.fps)).toBe(960);
+    expect(clipsInRenderOrder([hidden, muted, image], tracks)).toEqual([image]);
+    expect(plan.clips.map(({ clip }) => clip.uuid)).toEqual([image.uuid]);
+    expect(sampleClipFrame(plan.clips[0].clip, 10, 1)).toBeNull();
+  });
+
+  it("reports invalid clip timing even on disabled tracks", () => {
+    const tracks = DEFAULT_TRACKS.map((track) => ({ ...track, enabled: false }));
+    for (const invalid of [{ offset: -1 }, { start: NaN }, { end: Infinity }, { media: { ...still().media, duration: -1 } }]) {
+      expect(() => planExport([{ ...still(), ...invalid }], 1280, 720, 1, undefined, tracks)).toThrow("Check the timing of “Still”");
     }
   });
 

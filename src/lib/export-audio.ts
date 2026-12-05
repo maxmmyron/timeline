@@ -1,5 +1,6 @@
 import { AudioSample, AudioSampleSink, type AudioSampleSource, type InputAudioTrack } from "mediabunny";
-import { bitDepth, clipProgress, quantizer, sampleEffects } from "$lib/effects";
+import { bitDepth, quantizer, sampleEffects } from "$lib/effects";
+import { clipProgress, getClipEndPos, getClipSourceBounds } from "$lib/clip-timing";
 import { lerpAutomation } from "$lib/utils";
 import type { RenderClip } from "$lib/clip-frame";
 
@@ -49,11 +50,9 @@ function shaper(sample: number, curve: Float32Array) {
 }
 
 export function makeAudioMixer(clip: RenderClip<App.AudioClip>, track: InputAudioTrack, origin: number, volume: number) {
-  const sourceStart = origin + clip.start;
-  const duration = clip.media.duration - clip.start - clip.end;
-  const sourceEnd = sourceStart + duration;
+  const { start: sourceStart, end: sourceEnd } = getClipSourceBounds(clip, origin);
   const first = sampleBoundary(clip.offset);
-  const last = sampleBoundary(clip.offset + duration);
+  const last = sampleBoundary(getClipEndPos(clip));
   let iterator: ReturnType<AudioSampleSink["samples"]> | undefined;
   let decoded: DecodedAudio | undefined;
   let exhausted = false;
@@ -98,10 +97,10 @@ export function makeAudioMixer(clip: RenderClip<App.AudioClip>, track: InputAudi
         while (!exhausted && (!decoded || sourceTime >= decoded.end - 1e-9)) await loadNext(signal);
         if (!decoded) break;
         if (sourceTime < decoded.timestamp - 1e-9) {
-          step = Math.max(step + 1, Math.ceil((decoded.timestamp - sourceStart + clip.offset) * EXPORT_SAMPLE_RATE - 1e-9));
+          step = Math.max(step + 1, sampleBoundary(decoded.timestamp - sourceStart + clip.offset));
           continue;
         }
-        const stop = Math.max(step + 1, Math.min(end, step + AUTOMATION_BLOCK, Math.ceil((decoded.end - sourceStart + clip.offset) * EXPORT_SAMPLE_RATE - 1e-9)));
+        const stop = Math.max(step + 1, Math.min(end, step + AUTOMATION_BLOCK, sampleBoundary(decoded.end - sourceStart + clip.offset)));
         const channel = decoded.channels;
         const mono = channel.length === 1;
         const stages = sampleEffects(clip.effects ?? [], clipProgress(clip, at)).flatMap<number | Float32Array>(({ kind, amount }) => {

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { audioClips, timelineTracks, videoClips } from "$lib/stores";
-  import { clipsInPaintOrder, clipsOnEnabledTracks, isTrackLocked } from "$lib/timeline-tracks";
+  import { clipsInRenderOrder, isTrackLocked } from "$lib/timeline-tracks";
   import TimelineMedia from "./TimelineMedia.svelte";
 
-  $: layers = clipsInPaintOrder(clipsOnEnabledTracks([...$videoClips, ...$audioClips], $timelineTracks), $timelineTracks);
+  $: layers = clipsInRenderOrder([...$videoClips, ...$audioClips], $timelineTracks);
 </script>
 
 {#each layers as clip, layer (clip.uuid)}

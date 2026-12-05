@@ -1,9 +1,9 @@
 <script lang="ts">
   import { paused, time, timelineTracks } from "$lib/stores";
-  import { getClipDuration, lerpAutomation } from "$lib/utils";
+  import { lerpAutomation } from "$lib/utils";
   import { onDestroy } from "svelte";
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
-  import { getClipSourceTime } from "$lib/playback";
+  import { getClipDuration, getClipSourceTime } from "$lib/clip-timing";
   import { keyAutomationAt } from "$lib/transform-automation";
   import IconButton from "../IconButton.svelte";
   import ScalarSetting from "./Inspector/ScalarSetting.svelte";

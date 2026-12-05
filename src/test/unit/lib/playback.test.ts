@@ -1,4 +1,5 @@
-import { advancePlaybackTime, createPlaybackSync, getClipSourceTime } from "$lib/playback";
+import { advancePlaybackTime, createPlaybackSync } from "$lib/playback";
+import { clipProgress, getClipEndPos, getClipSourceBounds, getClipSourceTime } from "$lib/clip-timing";
 import { createClip } from "$lib/utils";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,6 +27,24 @@ it("treats a decimal trim's exact end as exclusive on a different frame grid", (
   expect(getClipSourceTime(clip, 2 / 20)).toBe(0.05);
   expect(getClipSourceTime(clip, 5 / 20)).toBeCloseTo(0.2);
   expect(getClipSourceTime(clip, 6 / 20)).toBeNull();
+});
+
+it("shares trimmed clip bounds across source mapping, progress and timeline gaps", () => {
+  const first = { media: { duration: 0.5 }, offset: 0.1 + 0.2, start: 0.1, end: 0.2 };
+  const second = { media: { duration: 0.4 }, offset: 0.7, start: 0.1, end: 0.1 };
+  expect(getClipSourceTime(first, 0.3)).toBe(0.1);
+  expect(getClipEndPos(first)).toBeCloseTo(0.5);
+  expect(getClipSourceTime(first, 0.5)).toBeNull();
+  expect(getClipSourceTime(second, 0.6)).toBeNull();
+  expect(getClipSourceTime(second, 0.7)).toBe(0.1);
+  expect(clipProgress(first, 0.4)).toBeCloseTo(0.5);
+  expect(clipProgress(first, 0.6)).toBe(1);
+  const decoded = getClipSourceBounds(first, 1.25);
+  expect(decoded.start).toBeCloseTo(1.35);
+  expect(decoded.end).toBeCloseTo(1.55);
+  const empty = { ...first, start: 0.4 };
+  expect(getClipSourceTime(empty, empty.offset)).toBeNull();
+  expect(clipProgress(empty, 0.6)).toBe(0);
 });
 
 describe("timeline looping", () => {

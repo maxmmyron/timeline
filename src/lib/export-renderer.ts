@@ -4,6 +4,7 @@ import {
   canEncodeAudio, canEncodeVideo, type AudioCodec, type VideoCodec,
 } from "mediabunny";
 import { sampleClipFrame } from "$lib/clip-frame";
+import { getClipSourceBounds } from "$lib/clip-timing";
 import { EXPORT_SAMPLE_RATE, makeAudioMixer, makeAudioRender } from "$lib/export-audio";
 import { outputFrameCount, type ExportClip, type ExportPlan } from "$lib/export-plan";
 import { EXPORT_FORMATS } from "$lib/export-settings";
@@ -106,7 +107,8 @@ export async function renderOffline(plan: ExportPlan, assets: ReadonlyMap<string
             const track = await asset.input.getPrimaryVideoTrack();
             if (!track || !await track.canDecode()) throw new Error("Unsupported video codec");
             const { origin } = asset;
-            const sampler = makeVideoSampler(track, origin + clip.start, origin + clip.media.duration - clip.end, plan.interpolate);
+            const { start, end } = getClipSourceBounds(clip, origin);
+            const sampler = makeVideoSampler(track, start, end, plan.interpolate);
             decoder = { origin, sampler };
             decoders.set(key, decoder);
           }

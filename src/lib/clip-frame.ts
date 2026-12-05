@@ -1,5 +1,5 @@
-import { clipProgress, sampleEffects } from "$lib/effects";
-import { getClipSourceTime } from "$lib/playback";
+import { sampleEffects } from "$lib/effects";
+import { clipProgress, getClipSourceTime } from "$lib/clip-timing";
 import { sampleRotation } from "$lib/transform-automation";
 import { lerpAutomation } from "$lib/utils";
 

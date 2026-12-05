@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from "uuid";
 import { audioClips, loopPlayback, paused, scale, scaleFactor, scroll, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "./stores";
 import { nextClipZ, trackKind } from "./timeline-tracks";
 import { advancePlaybackTime } from "./playback";
+import { getClipEndPos, getClipSourceTime, getTimelineEnd } from "./clip-timing";
 
 /**
  * Gets the current clips at the given time. This returns a comma-
@@ -24,8 +25,7 @@ import { advancePlaybackTime } from "./playback";
 export const getCurrentClips = (clips: App.Clip[], time:number): string | null => {
   let valid: App.Clip[] = [];
   for (const clip of clips) {
-    const clipDuration = clip.media.duration - clip.start - clip.end;
-    if (clip.offset <= time && clip.offset + clipDuration > time)
+    if (getClipSourceTime(clip, time) !== null)
       valid.push(clip);
   }
   if (valid.length === 0) return null;
@@ -46,13 +46,6 @@ export const getLastTimelineClip = (): App.Clip | null => {
   });
 };
 
-export const getClipDuration = (clip: App.Clip): number => {
-  return Math.max(clip.media.duration - clip.end - clip.start, 0);
-}
-
-export const getClipEndPos = (clip: App.Clip): number => {
-  return clip.offset + getClipDuration(clip);
-}
 
 let lastTimestamp = 0;
 
@@ -179,8 +172,6 @@ export const getClipTrimEdge = (clientX: number, left: number, right: number): "
   return null;
 };
 
-export const getTimelineEnd = (clips: App.Clip[]) =>
-  clips.reduce((end, clip) => Math.max(end, getClipEndPos(clip)), 0);
 
 export const getRulerInterval = (pixelsPerSecond: number) => {
   const minimumInterval = 88 / pixelsPerSecond;

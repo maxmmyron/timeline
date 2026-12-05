@@ -9,7 +9,8 @@
     paused,
     pointerMode,
   } from "$lib/stores";
-  import { CLIP_TRIM_HANDLE_WIDTH, getClipDuration, getClipEndPos, getClipTrimEdge } from "$lib/utils";
+  import { CLIP_TRIM_HANDLE_WIDTH, getClipTrimEdge } from "$lib/utils";
+    import { getClipDuration, getClipEndPos } from "$lib/clip-timing";
   import { splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
   import { moveClipToTrack } from "$lib/track-edits";
   import { nextClipZ } from "$lib/timeline-tracks";
@@ -50,11 +51,11 @@
    * Initial values of clip when resizing, so resize calculates don't resize
    * based on recently updated start/end/offset values
    */
-  let initial = { start: 0, end: 0, offset: 0, duration: 0, x: 0 };
+  let initial = { start: 0, end: 0, offset: 0, media: { duration: 0 }, x: 0 };
 
   $: snapThreshold = Math.min(1, 8 / $scaleFactor);
 
-  $: clipLength = clip.media.duration - clip.start - clip.end;
+  $: clipLength = getClipDuration(clip);
 
   $: transform = `translateX(${clip.offset * $scaleFactor - $scroll}px)`;
   $: width = `${clipLength * $scaleFactor}px`;
@@ -72,7 +73,7 @@
 
   const resizeClip = (e: PointerEvent, edge: ResizeMode) => {
     const dt = (e.clientX - initial.x) / $scaleFactor;
-    const { offset, start, end, duration } = initial;
+    const { offset, start, end, media: { duration } } = initial;
 
     updateTimelineClip(clip, (current) => {
       // Stills change their own duration; audio and video trim the source.
@@ -90,7 +91,7 @@
         return { ...current, media: { ...current.media, duration: Math.max(minDuration, snapped) } };
       }
 
-      const minDuration = Math.min(1 / 60, duration - start - end);
+      const minDuration = Math.min(1 / 60, getClipDuration(initial));
       if (edge === "left") {
         const nextStart = Math.min(Math.max(0, start - offset, start + dt), duration - end - minDuration);
         const nextOffset = offset + nextStart - start;
@@ -111,10 +112,11 @@
    */
   const snapOnMove = (offset: number) => {
     const threshold = snapThreshold;
+    const length = getClipDuration(clip);
 
     if (Math.abs(offset - $time) < threshold) return $time;
-    if ($time >= getClipDuration(clip) && Math.abs(offset + getClipDuration(clip) - $time) < threshold)
-      return $time - getClipDuration(clip);
+    if ($time >= length && Math.abs(offset + length - $time) < threshold)
+      return $time - length;
 
     const clips = clip.media.type === "audio" ? $audioClips : $videoClips;
 
@@ -129,7 +131,7 @@
          * eager offset -> | |-- {front} --| | this clip |
          *   - - ----------+                 +-----------+
          */
-        front: Math.abs(c.offset - (offset + getClipDuration(clip))),
+        front: Math.abs(c.offset - (offset + length)),
         /**
          * The distance from the back of this clip to the front of the moving clip
          *
@@ -148,7 +150,7 @@
     );
 
     if (nearest.front < nearest.back)
-      return nearest.clip.offset - getClipDuration(clip);
+      return nearest.clip.offset - length;
     else return getClipEndPos(nearest.clip);
   };
 
@@ -157,13 +159,13 @@
     offset: number,
     edge: number
   ): [number, number] => {
-    const { start, end, duration } = initial;
-    const minDuration = Math.min(1 / 60, duration - start - end);
+    const { start, end, media: { duration } } = initial;
+    const minDuration = Math.min(1 / 60, getClipDuration(initial));
     if (mode === "left" && Math.abs(offset - $time) < snapThreshold) {
       const nextStart = start + $time - initial.offset;
       if (nextStart >= 0 && nextStart <= duration - end - minDuration) return [$time, nextStart];
     }
-    if (mode === "right" && Math.abs(offset + duration - start - edge - $time) < snapThreshold) {
+    if (mode === "right" && Math.abs(getClipEndPos({ ...initial, offset, end: edge }) - $time) < snapThreshold) {
       const nextEnd = offset + duration - start - $time;
       if (nextEnd >= 0 && nextEnd <= duration - start - minDuration) return [offset, nextEnd];
     }
@@ -174,15 +176,15 @@
    * Gets the number of clips that partially obstruct the given clip.
    */
   $: coverCount = (() => {
-    let start = clip.offset;
-    let end = clip.offset + clipLength;
+    const start = clip.offset;
+    const end = getClipEndPos(clip);
 
     return siblings.filter((c) => {
       // break if z-index is lower
       if (c.timelineZ < clip.timelineZ) return false;
 
       const cStart = c.offset;
-      const cEnd = c.offset + (c.media.duration - c.start - c.end);
+      const cEnd = getClipEndPos(c);
 
       // if clip is fully covered by another clip, don't count it
       if (cStart < start && cEnd > end) return true;
@@ -193,11 +195,7 @@
 
 
   const setInitialValues = (x: number) => {
-    initial.start = clip.start;
-    initial.end = clip.end;
-    initial.offset = clip.offset;
-    initial.duration = clip.media.duration;
-    initial.x = x;
+    initial = { start: clip.start, end: clip.end, offset: clip.offset, media: { duration: clip.media.duration }, x };
   };
 
 

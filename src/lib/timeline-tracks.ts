@@ -12,14 +12,11 @@ export const trackLabel = ({ kind, number }: TimelineTrack) => `${kind === "audi
 export const nextClipZ = (clips: readonly App.Clip[], trackId: string) =>
   clips.reduce((max, clip) => clip.trackId === trackId ? Math.max(max, clip.timelineZ) : max, 0) + 1;
 
-export function disabledTrackIds(tracks: readonly TimelineTrack[]) {
-  return new Set(tracks.filter((track) => !track.enabled).map((track) => track.id));
-}
-
 export function clipsOnEnabledTracks<T extends App.Clip>(clips: readonly T[], tracks: readonly TimelineTrack[]) {
-  const disabled = disabledTrackIds(tracks);
+  const disabled = new Set(tracks.filter((track) => !track.enabled).map((track) => track.id));
   return clips.filter((clip) => !disabled.has(clip.trackId));
 }
+
 
 export const isTrackLocked = (tracks: readonly TimelineTrack[], id: string) => tracks.some((track) => track.id === id && track.locked);
 
@@ -47,4 +44,8 @@ export function clipsInPaintOrder(clips: readonly App.Clip[], tracks: readonly T
   // Rows are displayed front to back; painters draw the bottom rows first.
   const index = new Map(tracks.map(({ id }, position) => [id, position]));
   return [...clips].sort((a, b) => (index.get(b.trackId) ?? tracks.length) - (index.get(a.trackId) ?? tracks.length) || a.timelineZ - b.timelineZ);
+}
+
+export function clipsInRenderOrder(clips: readonly App.Clip[], tracks: readonly TimelineTrack[]) {
+  return clipsInPaintOrder(clipsOnEnabledTracks(clips, tracks), tracks);
 }

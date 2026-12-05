@@ -3,7 +3,8 @@
   import Runtime from "../Runtime.svelte";
   import Icon from "../Icon.svelte";
   import { audioClips, paused, scaleFactor, scroll, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "$lib/stores";
-  import { getRulerInterval, getTimelineEnd } from "$lib/utils";
+  import { getRulerInterval } from "$lib/utils";
+  import { getTimelineEnd } from "$lib/clip-timing";
   import { addTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack } from "$lib/track-edits";
   import { trackKind, trackLabel, trackMoveRange, trackRemovalDestination, type TrackKind } from "$lib/timeline-tracks";
   import { afterUpdate, onDestroy, tick } from "svelte";

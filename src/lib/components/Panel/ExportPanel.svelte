@@ -5,7 +5,7 @@
   import { EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportFormat } from "$lib/export-settings";
   import type { ExportProgress } from "$lib/export-renderer";
   import { renderExport } from "$lib/export-job";
-  import { getTimelineEnd } from "$lib/utils";
+  import { getTimelineEnd } from "$lib/clip-timing";
 
   const formats = Object.keys(EXPORT_FORMATS) as ExportFormat[];
   let width: number | undefined = $res[0];

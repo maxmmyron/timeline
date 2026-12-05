@@ -3,6 +3,7 @@
   import { openTransformAutomation, paused, recordTransformDrags, time } from "$lib/stores";
   import { editTransform, replaceTransformTrack, transformTrack, type TransformChannel, type VisualClip } from "$lib/transform-automation";
   import { lerpAutomation } from "$lib/utils";
+  import { getClipSourceTime } from "$lib/clip-timing";
   import Icon from "$lib/components/Icon.svelte";
   import AutomationCurve from "../AutomationCurve.svelte";
   import type { EffectPoint } from "$lib/effects";
@@ -31,7 +32,7 @@
   $: elapsed = $time - clip.offset;
   $: progress = track ? Math.max(0, Math.min(1, (elapsed - track.offset) / Math.max(0.001, track.duration))) : 0;
   $: sample = track ? lerpAutomation(track, clip.offset, $time) : 0;
-  $: withinClip = elapsed >= 0 && elapsed < clip.media.duration - clip.start - clip.end;
+  $: withinClip = getClipSourceTime(clip, $time) !== null;
   $: range = track ? axisRange(track) : [0, 1];
 
   function axisRange(track: App.Automation) {

@@ -1,7 +1,8 @@
 import { v4 as uuid } from "uuid";
 import { effectProgress } from "$lib/effects";
 import { audioClips, selected, timelineTracks, trackTargets, videoClips } from "$lib/stores";
-import { createClip, getClipDuration, getClipEndPos } from "$lib/utils";
+import { createClip } from "$lib/utils";
+import { getClipDuration, getClipEndPos } from "$lib/clip-timing";
 import { get, type Writable } from "svelte/store";
 import { canEditTrack, trackKind, type TimelineTrack, type TrackKind } from "$lib/timeline-tracks";
 

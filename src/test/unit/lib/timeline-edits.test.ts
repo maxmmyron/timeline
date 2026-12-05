@@ -1,12 +1,12 @@
 import { get } from "svelte/store";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEffect, sampleEffects } from "$lib/effects";
-import { getClipSourceTime } from "$lib/playback";
+import { getClipDuration, getClipSourceTime } from "$lib/clip-timing";
 import { audioClips, selected, time, timelineTracks, trackTargets, videoClips } from "$lib/stores";
 import { addMediaToTimeline, deleteSelectedClip, duplicateSelectedClip, getClipBoundary, removeTimelineClipsUsingMedia, splitClip, splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
 import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
 import { addTrack, moveClipToTrack, toggleTrack } from "$lib/track-edits";
-import { createClip, getClipDuration, lerpAutomation } from "$lib/utils";
+import { createClip, lerpAutomation } from "$lib/utils";
 
 const makeVideo = () => createClip<"video">({
   type: "video", title: "Sample", uuid: "sample", duration: 10, dimensions: [320, 240], audioSrc: "blob:sample", videoSrc: "blob:sample",

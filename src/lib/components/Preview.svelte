@@ -1,6 +1,6 @@
 <script lang="ts">
   import { openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, timelineTracks, videoClips } from "$lib/stores";
-  import { getClipSourceTime } from "$lib/playback";
+  import { getClipSourceTime } from "$lib/clip-timing";
   import { lerpAutomation } from "$lib/utils";
   import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, type Box, type Corner, type Guide } from "$lib/preview-transform";
   import { editTransform, rotationTrack, sampleRotation, shouldRecordTransform } from "$lib/transform-automation";

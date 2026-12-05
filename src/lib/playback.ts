@@ -1,10 +1,3 @@
-export function getClipSourceTime(clip: Pick<App.Clip, "offset" | "start" | "end" | "media">, timelineTime: number): number | null {
-  const end = clip.offset + (clip.media.duration - clip.start - clip.end);
-  // Decimal trims can leave an exact frame boundary a few floating-point bits off.
-  const tolerance = Number.EPSILON * 4 * Math.max(1, Math.abs(end), Math.abs(clip.offset));
-  if (timelineTime < clip.offset - tolerance || timelineTime >= end - tolerance) return null;
-  return clip.start + Math.max(0, timelineTime - clip.offset);
-}
 
 export function advancePlaybackTime(time: number, delta: number, loop: boolean, projectEnd: number) {
   const next = time + delta;

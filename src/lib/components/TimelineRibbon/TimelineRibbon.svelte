@@ -1,6 +1,7 @@
 <script lang="ts">
   import { audioClips, loopPlayback, paused, pointerMode, scale, selected, time, videoClips } from "$lib/stores";
-  import { fitTimelineToProject, getTimelineEnd, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
+  import { fitTimelineToProject, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
+  import { getTimelineEnd } from "$lib/clip-timing";
   import IconButton from "../IconButton.svelte";
   import Runtime from "../Runtime.svelte";
   import { handlePlaybackSpace } from "$lib/playback-shortcut";
