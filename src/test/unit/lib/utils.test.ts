@@ -163,6 +163,13 @@ describe("createClip", () => {
     const clip = videoClip();
 
     expect(clip.type).toBe("video");
+    expect(clip.transform).toMatchObject({
+      x: { type: "position", staticVal: 0 },
+      y: { type: "position", staticVal: 0 },
+      scaleX: { type: "scale", staticVal: 1 },
+      scaleY: { type: "scale", staticVal: 1 },
+      rotation: { type: "rotation", staticVal: 0 },
+    });
   });
 
   it("creates an audio clip", () => {

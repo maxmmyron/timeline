@@ -1,16 +1,14 @@
-import { lerpAutomation } from "$lib/utils";
+import type { sampleTransform } from "$lib/transform-automation";
 
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };
 export type Corner = "nw" | "ne" | "sw" | "se";
 export type Guide = { axis: "x" | "y"; at: number; opacity: number; snapped: boolean };
 
-export function clipBounds(clip: App.VideoClip | App.ImageClip, time: number, width: number, height: number): Box {
-  const [sx, , , sy, tx, ty] = clip.matrix;
-  const values = [sx, sy, tx, ty].map((property) => lerpAutomation(property, clip.offset, time));
-  const w = clip.media.dimensions[0] * Math.abs(values[0]);
-  const h = clip.media.dimensions[1] * Math.abs(values[1]);
-  return { x: width / 2 + values[2] - w / 2, y: height / 2 + values[3] - h / 2, width: w, height: h };
+export function clipBounds([mediaWidth, mediaHeight]: readonly [number, number], { x, y, scaleX, scaleY }: ReturnType<typeof sampleTransform>, width: number, height: number): Box {
+  const w = mediaWidth * Math.abs(scaleX);
+  const h = mediaHeight * Math.abs(scaleY);
+  return { x: width / 2 + x - w / 2, y: height / 2 + y - h / 2, width: w, height: h };
 }
 
 export function cornerPoint(box: Box, corner: Corner): Point {

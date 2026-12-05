@@ -1,6 +1,6 @@
 import { sampleEffects } from "$lib/effects";
 import { clipProgress, getClipSourceTime } from "$lib/clip-timing";
-import { sampleRotation } from "$lib/transform-automation";
+import { sampleTransform } from "$lib/transform-automation";
 import { lerpAutomation } from "$lib/utils";
 
 export function sampleClipFrame(clip: App.Clip, at: number, volume: number) {
@@ -13,8 +13,11 @@ export function sampleClipFrame(clip: App.Clip, at: number, volume: number) {
   return {
     kind: "visual" as const, sourceTime, effects,
     width: clip.media.dimensions[0], height: clip.media.dimensions[1],
-    x: lerpAutomation(clip.matrix[4], clip.offset, at), y: lerpAutomation(clip.matrix[5], clip.offset, at),
-    scaleX: lerpAutomation(clip.matrix[0], clip.offset, at), scaleY: lerpAutomation(clip.matrix[3], clip.offset, at),
-    rotation: sampleRotation(clip, at),
+    ...sampleTransform(clip, at),
   };
+}
+
+export function isStaticStill(clip: App.ImageClip) {
+  return Object.values(clip.transform).every(({ curves }) => curves.every(([, value]) => value === curves[0][1])) &&
+    (clip.effects ?? []).every((effect) => !effect.enabled || effect.points.every(({ y }) => y === effect.points[0].y));
 }

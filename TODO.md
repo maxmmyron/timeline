@@ -39,9 +39,9 @@
 
 ## Low priority
 
-- [ ] Make Delete and Backspace remove a selected automation key before deleting the clip when the curve editor has focus.
-- [ ] Use icons instead of "Loop".
-- [ ] Combine `ScalarSetting` and `StaticRangeSetting` into an accessible control that keeps the numeric readout clear of the controls.
+- [x] Make Delete and Backspace remove a selected automation key before deleting the clip when the curve editor has focus.
+- [x] Use icons instead of "Loop".
+- [X] Combine `ScalarSetting` and `StaticRangeSetting` into an accessible control that keeps the numeric readout clear of the controls.
 
 ## Stretch
 - [ ] Make keyboard shortcuts remappable and surface conflicts with browser or editor shortcuts.

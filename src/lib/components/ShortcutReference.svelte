@@ -11,7 +11,7 @@
     ["← / →", "Step by a frame; hold Shift for half a second"],
     ["Home / End", "Jump to the beginning or end"],
     ["Esc", "Deselect clip"],
-    ["Delete / Backspace", "Delete selected clip"],
+    ["Delete / Backspace", "Delete the selected automation key when the curve editor has focus; otherwise delete the selected clip"],
     ["Ctrl + Alt + = / − / 0", "Zoom the timeline in, out, or reset"],
     ["Alt + ↑ / ↓ or Alt + scroll", "Resize the timeline pane"],
     ["Ctrl / Cmd + scroll", "Zoom the Preview around the pointer"],

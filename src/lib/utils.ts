@@ -66,14 +66,13 @@ export const createClip = <T = App.MediaType>(resolved: App.Media<T>, opts?: Par
   if (resolved.type === "video" || resolved.type === "image") {
     base = {
       ...base,
-      rotation: createAutomation("rotation", resolved.duration, { initial: 0 }),
-      matrix: [
-        createAutomation("scale", resolved.duration, { bounds: [0, 6] }),
-        0, 0,
-        createAutomation("scale", resolved.duration, { bounds: [0, 6] }),
-        createAutomation("position", resolved.duration, {initial: 0}),
-        createAutomation("position", resolved.duration, {initial: 0})
-      ],
+      transform: {
+        x: createAutomation("position", resolved.duration, { initial: 0 }),
+        y: createAutomation("position", resolved.duration, { initial: 0 }),
+        scaleX: createAutomation("scale", resolved.duration),
+        scaleY: createAutomation("scale", resolved.duration),
+        rotation: createAutomation("rotation", resolved.duration, { initial: 0 }),
+      } satisfies App.Transform,
     };
   } else if (resolved.type === "audio") {
     base = {
@@ -164,7 +163,7 @@ export const zoomTimeline = (nextScale: number, minimum = 0.02) => {
 
 export const createAutomation = <T = App.AutomationType>(type: T, duration: number, opts?: {
   initial?: number,
-  bounds?: [number, number] | null,
+
 }): App.Automation<T> => ({
   uuid: uuidv4(),
   type: type,
@@ -173,7 +172,7 @@ export const createAutomation = <T = App.AutomationType>(type: T, duration: numb
   duration,
   curves: [],
   staticVal: opts?.initial ?? 1,
-  valueBounds: opts?.bounds ?? null,
+
 });
 
 export const lerpAutomation = <T = App.AutomationType>(a: App.Automation<T>, offset: number, time: number): number => {

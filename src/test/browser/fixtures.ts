@@ -2,11 +2,13 @@ import "../../app.pcss";
 import { tick } from "svelte";
 import TimelineLayers from "$lib/components/TimelineLayers.svelte";
 import Timeline from "$lib/components/Timeline/Timeline.svelte";
+import TimelineRibbon from "$lib/components/TimelineRibbon/TimelineRibbon.svelte";
 import Preview from "$lib/components/Preview.svelte";
 import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
 import InspectorPanel from "$lib/components/Panel/InspectorPanel.svelte";
 import { get } from "svelte/store";
-import { audioClips, exportSettings, paused, pointerMode, recordTransformDrags, res, scale, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
+import { audioClips, exportSettings, loopPlayback, paused, pointerMode, recordTransformDrags, res, scale, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
+import { deleteSelectedClip } from "$lib/timeline-edits";
 import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
 import { moveClipToTrack, toggleTrack } from "$lib/track-edits";
 import { createAutomation, createClip, lerpAutomation } from "$lib/utils";
@@ -70,6 +72,7 @@ function resetScene() {
   effectScene = false;
   previousExport = undefined;
   paused.set(true);
+  loopPlayback.set(false);
   time.set(0.9);
   res.set([width, height]);
   exportSettings.set({ ...DEFAULT_EXPORT_SETTINGS });
@@ -103,18 +106,18 @@ async function scene(effects: boolean | "distort" | "blur-distort") {
     const distortion = createEffect("distort");
     distortion.points = [{ x: 0, y: 0 }, { x: 1, y: 0.9 }];
     front.effects = effects === "blur-distort" ? [constantEffect("blur", 0.3), distortion] : [distortion];
-    front.matrix[4].staticVal = 4;
-    front.rotation = 90;
+    front.transform.x.staticVal = 4;
+    front.transform.rotation.staticVal = 90;
   } else if (effects) {
     front.effects = [constantEffect("blur", 0.5), constantEffect("fade-in", 0.5), constantEffect("fade-out", 0, false)];
   } else {
     front.start = 0.15;
     front.end = 0.15;
-    front.matrix[0].staticVal = 0.5;
-    front.matrix[4] = createAutomation<"position">("position", 1, { initial: 0 });
-    front.matrix[4].curves = [[0, 0], [1, 32]];
-    front.matrix[5].staticVal = -8;
-    front.rotation = 90;
+    front.transform.scaleX.staticVal = 0.5;
+    front.transform.x = createAutomation<"position">("position", 1, { initial: 0 });
+    front.transform.x.curves = [[0, 0], [1, 32]];
+    front.transform.y.staticVal = -8;
+    front.transform.rotation.staticVal = 90;
   }
   // Intentionally pass the higher layer first: z-order, not array order, should win.
   videoClips.set([front, back]);
@@ -254,10 +257,12 @@ async function volumeGraphScene() {
   resetScene();
   const clip = createClip<"audio">({ type: "audio", title: "Tone", uuid: "graph", duration: 4, audioSrc: "blob:tone" }, { offset: 2 });
   audioClips.set([clip]);
+  selected.set([clip.uuid, clip.type]);
   time.set(3);
+  window.addEventListener("keydown", deleteSelectedClip);
   const inspector = new InspectorPanel({ target: controls, props: { clip } });
   const unsubscribe = audioClips.subscribe(([current]) => { if (current) inspector.$set({ clip: current }); });
-  instances.push({ $destroy() { unsubscribe(); inspector.$destroy(); } });
+  instances.push({ $destroy() { window.removeEventListener("keydown", deleteSelectedClip); unsubscribe(); inspector.$destroy(); } });
   const pan = controls.querySelector<HTMLInputElement>('input[type="range"][aria-label="Pan"]')!;
   pan.value = "-0.25";
   pan.dispatchEvent(new Event("input", { bubbles: true }));
@@ -281,7 +286,27 @@ async function volumeGraphScene() {
 }
 
 function volumeGraphKeys() {
-  return get(audioClips)[0].volume.curves;
+  return get(audioClips)[0]?.volume.curves ?? null;
+}
+
+function focusVolumeKey(index: number) {
+  const key = controls.querySelector<HTMLButtonElement>(`button[aria-label="Automation key ${index}"]`)!;
+  key.focus();
+  if (document.activeElement !== key) throw new Error(`Could not focus automation key ${index}`);
+}
+
+const loopLabel = "Loop the timeline (L)";
+async function loopControlScene() {
+  resetScene();
+  instances.push(new TimelineRibbon({ target: controls }));
+  await tick();
+  return controlCenter(loopLabel);
+}
+
+function loopControlState() {
+  const button = controls.querySelector<HTMLButtonElement>(`button[aria-label="${loopLabel}"]`);
+  if (!button?.querySelector("svg") || button.textContent?.trim()) throw new Error("Loop must be an icon-only button with an accessible label");
+  return [get(loopPlayback), button.getAttribute("aria-pressed")];
 }
 
 async function lockPendingVolumeKey() {
@@ -347,7 +372,7 @@ async function transformDragScene() {
 
 function transformDragPosition() {
   const [clip] = get(videoClips);
-  return lerpAutomation(clip.matrix[4], clip.offset, get(time));
+  return lerpAutomation(clip.transform.x, clip.offset, get(time));
 }
 
 
@@ -582,7 +607,7 @@ async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
   const videos = [-30, 30].map((x, i) => {
     const clip = createClip<"video">({ type: "video", title: "10 fps source", uuid: `video-${i}`, videoSrc: src, audioSrc: src, duration: 0.3, dimensions: [24, 24] }, { offset: 0.1, start: 0.05, end: 0.05 });
     clip.timelineZ = i + 2;
-    clip.matrix[4].staticVal = x;
+    clip.transform.x.staticVal = x;
     return clip;
   });
   videoClips.set([back, base, ...videos]);
@@ -707,7 +732,7 @@ async function measureExportCadence() {
   const duration = 10;
   const fps = 30;
   const clip = await still(green, 12, 12, 0, duration);
-  clip.matrix[4].curves = [[0, -54], [1, 54]];
+  clip.transform.x.curves = [[0, -54], [1, 54]];
   videoClips.set([clip]);
   const start = performance.now();
   const { blob } = await exportVideo(false, "worker");
@@ -772,4 +797,4 @@ async function compare(actual: string, reference: string, tolerance: number) {
   return { changed: changed / (width * height), mean: total / (width * height), diff: png(diff) };
 }
 
-Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, volumeGraphScene, volumeGraphKeys, lockPendingVolumeKey, trimScene, trimDrag, trimTimings, transformDragScene, transformDragPosition, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });
+Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, volumeGraphScene, volumeGraphKeys, focusVolumeKey, lockPendingVolumeKey, loopControlScene, loopControlState, trimScene, trimDrag, trimTimings, transformDragScene, transformDragPosition, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });

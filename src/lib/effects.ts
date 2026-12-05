@@ -23,7 +23,7 @@ export function createEffect(kind: EffectKind): ClipEffect {
 export const unit = (value: number) => Math.max(0, Math.min(1, value));
 
 // Cubic smoothstep segments form a C1 spline with no overshoot between keys.
-export function sampleCurve(points: readonly EffectPoint[], position: number): number {
+export function sampleCurve(points: readonly EffectPoint[], position: number, smooth = true): number {
   if (!points.length) return 0;
   if (position <= points[0].x) return points[0].y;
   for (let i = 1; i < points.length; i++) {
@@ -31,7 +31,7 @@ export function sampleCurve(points: readonly EffectPoint[], position: number): n
     if (position <= right.x) {
       const left = points[i - 1];
       const t = (position - left.x) / (right.x - left.x);
-      return left.y + (right.y - left.y) * t * t * (3 - 2 * t);
+      return left.y + (right.y - left.y) * (smooth ? t * t * (3 - 2 * t) : t);
     }
   }
   return points[points.length - 1].y;

@@ -3,7 +3,7 @@ import {
   Input, MkvOutputFormat, Mp4OutputFormat, Output, WebMOutputFormat,
   canEncodeAudio, canEncodeVideo, type AudioCodec, type VideoCodec,
 } from "mediabunny";
-import { sampleClipFrame } from "$lib/clip-frame";
+import { isStaticStill, sampleClipFrame } from "$lib/clip-frame";
 import { getClipSourceBounds } from "$lib/clip-timing";
 import { EXPORT_SAMPLE_RATE, makeAudioMixer, makeAudioRender } from "$lib/export-audio";
 import { outputFrameCount, type ExportClip, type ExportPlan } from "$lib/export-plan";
@@ -22,13 +22,6 @@ type Decoder = { origin: number; sampler?: ReturnType<typeof makeVideoSampler> }
 type VideoSource = { item: ExportClip; image?: ImageBitmap; staticLayer?: boolean; decoder?: Decoder };
 type ActiveLayer = { source: VideoSource; sample: VisualSample };
 
-function isStaticStill(clip: ExportClip["clip"]) {
-  if (clip.type !== "image") return false;
-  const channels = [clip.matrix[0], clip.matrix[3], clip.matrix[4], clip.matrix[5]];
-  const still = (channel: App.Automation) => channel.curves.every((point) => point[1] === channel.curves[0][1]);
-  return channels.every(still) && (typeof clip.rotation !== "object" || still(clip.rotation)) &&
-    (clip.effects ?? []).every((effect) => !effect.enabled || effect.points.every(({ y }) => y === effect.points[0].y));
-}
 
 const sameLayers = (cached: VideoSource[] | undefined, active: ActiveLayer[], count: number) =>
   cached?.length === count && cached.every((source, index) => source === active[index].source);

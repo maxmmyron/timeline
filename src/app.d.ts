@@ -66,9 +66,16 @@ declare global {
 
 		}
 
+		type Transform = {
+			x: Automation<"position">;
+			y: Automation<"position">;
+			scaleX: Automation<"scale">;
+			scaleY: Automation<"scale">;
+			rotation: Automation<"rotation">;
+		};
+
 		interface VisualTransform {
-			matrix: Matrix;
-			rotation?: number | Automation<"rotation">;
+			transform: Transform;
 			lockAspectRatio?: boolean;
 		}
 
@@ -84,7 +91,6 @@ declare global {
 
 		type Clip<T = MediaType> = T extends "video" ? VideoClip : T extends "image" ? ImageClip : AudioClip;
 
-		type Matrix = [Automation<"scale">, number, number, Automation<"scale">, Automation<"position">, Automation<"position">];
 
 		type MediaType = "video" | "audio" | "image";
 
@@ -103,14 +109,14 @@ declare global {
 			 * A static value to use if the automation is not defined.
 			 */
 			staticVal: number;
-			valueBounds: [number, number] | null;
+
 		}
 
 		type AutomationType = "volume" | "position" | "scale" | "rotation";
 
 		type Icon = "Automation" | "BeginningSkip"
 		| "ClipInspector" | "Close" | "EndSkip" | "Export" | "Import"
-		| "Link" | "MediaPool" | "Pause" | "Play" | "Pointer"
+		| "Link" | "Loop" | "MediaPool" | "Pause" | "Play" | "Pointer"
 		| "Reset" | "SplitClip" | "Unlink" | "ZoomIn" | "ZoomOut"
 		| "Eye" | "EyeOff" | "Speaker" | "SpeakerOff" | "Lock" | "Unlock";
 	}

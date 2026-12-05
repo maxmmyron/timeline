@@ -53,7 +53,7 @@ function copyClipRange<T extends App.Clip>(clip: T, from: number, to: number, id
   const rebase = <Kind>(track: App.Automation<Kind>): App.Automation<Kind> => ({
     ...track, uuid: uuid(), offset: track.offset - from,
     curves: track.curves.map(([x, y]) => [x, y]),
-    valueBounds: track.valueBounds && [...track.valueBounds],
+
   });
   const base = {
     ...clip, uuid: id, offset: clip.offset + from,
@@ -65,11 +65,12 @@ function copyClipRange<T extends App.Clip>(clip: T, from: number, to: number, id
     })),
   };
   if (clip.type === "audio") return { ...base, volume: rebase(clip.volume) };
-  const [sx, b, c, sy, tx, ty] = clip.matrix;
-  const matrix: App.Matrix = [rebase(sx), b, c, rebase(sy), rebase(tx), rebase(ty)];
-  const rotation = typeof clip.rotation === "object" ? rebase(clip.rotation) : clip.rotation;
+  const { x, y, scaleX, scaleY, rotation } = clip.transform;
+  const transform: App.Transform = {
+    x: rebase(x), y: rebase(y), scaleX: rebase(scaleX), scaleY: rebase(scaleY), rotation: rebase(rotation),
+  };
   const image = clip.type === "image" ? { media: { ...clip.media, duration: to - from }, start: 0, end: 0 } : {};
-  return { ...base, ...image, matrix, rotation };
+  return { ...base, ...image, transform };
 }
 
 export function splitClip<T extends App.Clip>(clip: T, at: number): [T, T] | null {

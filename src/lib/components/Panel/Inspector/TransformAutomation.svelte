@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { openTransformAutomation, paused, recordTransformDrags, time } from "$lib/stores";
-  import { editTransform, replaceTransformTrack, transformTrack, type TransformChannel, type VisualClip } from "$lib/transform-automation";
+  import { editTransform, type TransformChannel, type VisualClip } from "$lib/transform-automation";
   import { lerpAutomation } from "$lib/utils";
   import { getClipSourceTime } from "$lib/clip-timing";
   import Icon from "$lib/components/Icon.svelte";
@@ -15,20 +15,20 @@
   const channels = {
     x: { label: "X", units: " px", step: 1 },
     y: { label: "Y", units: " px", step: 1 },
-    width: { label: "W", units: "×", step: 0.01 },
-    height: { label: "H", units: "×", step: 0.01 },
+    scaleX: { label: "W", units: "×", step: 0.01 },
+    scaleY: { label: "H", units: "×", step: 0.01 },
     rotation: { label: "°", units: "°", step: 1 },
   } as const;
   const groups = [
     { label: "Position", axes: ["x", "y"], color: "var(--video)" },
-    { label: "Scale", axes: ["width", "height"], color: "var(--audio)" },
+    { label: "Scale", axes: ["scaleX", "scaleY"], color: "var(--audio)" },
     { label: "Rotation", axes: ["rotation"], color: "var(--rotation)" },
   ] as const;
   let active: TransformChannel | null = null;
   let linkedPosition = false;
 
   $: group = groups.find(({ axes }) => active && (axes as readonly TransformChannel[]).includes(active));
-  $: track = active && transformTrack(clip, active);
+  $: track = active && clip.transform[active];
   $: elapsed = $time - clip.offset;
   $: progress = track ? Math.max(0, Math.min(1, (elapsed - track.offset) / Math.max(0.001, track.duration))) : 0;
   $: sample = track ? lerpAutomation(track, clip.offset, $time) : 0;
@@ -57,40 +57,44 @@
     const channel = active;
     if (!channel || !withinClip) return;
     $paused = true;
-    update((item) => replaceTransformTrack(item, channel, editTransform(transformTrack(item, channel), elapsed, sample, true)));
+    updateTrack(channel, (track) => editTransform(track, elapsed, sample, true));
   }
 
   function update(change: (clip: Readonly<VisualClip>) => VisualClip) {
     updateTimelineClip(clip, change);
   }
 
+  function updateTrack<K extends TransformChannel>(channel: K, change: (track: App.Transform[K]) => App.Transform[K]) {
+    update((item) => ({ ...item, transform: { ...item.transform, [channel]: change(item.transform[channel]) } }));
+  }
+
   function editPoints(channel: TransformChannel, points: EffectPoint[]) {
     const curves = points.map(({ x, y }): [number, number] => [x, y]);
-    update((item) => replaceTransformTrack(item, channel, { ...transformTrack(item, channel), curves, staticVal: sample }));
+    updateTrack(channel, (track) => ({ ...track, curves, staticVal: sample }));
   }
 
   function enterValue(channel: TransformChannel, input: HTMLInputElement) {
     const amount = input.valueAsNumber;
     if (!Number.isFinite(amount)) {
-      input.value = String(Number(lerpAutomation(transformTrack(clip, channel), clip.offset, $time).toFixed(3)));
+      input.value = String(Number(lerpAutomation(clip.transform[channel], clip.offset, $time).toFixed(3)));
       return;
     }
     update((item) => {
-      const current = transformTrack(item, channel);
+      const current = item.transform[channel];
       const record = active === channel && withinClip;
       const value = current.type === "scale" ? Math.max(0, amount) : amount;
-      let next = replaceTransformTrack(item, channel, editTransform(current, elapsed, value, record));
+      const transform = { ...item.transform, [channel]: editTransform(current, elapsed, value, record) };
       if ((channel === "x" || channel === "y") && linkedPosition) {
         const peer = channel === "x" ? "y" : "x";
-        next = replaceTransformTrack(next, peer, editTransform(transformTrack(item, peer), elapsed, value, record));
-      } else if ((channel === "width" || channel === "height") && (item.lockAspectRatio ?? true)) {
+        transform[peer] = editTransform(item.transform[peer], elapsed, value, record);
+      } else if ((channel === "scaleX" || channel === "scaleY") && (item.lockAspectRatio ?? true)) {
         const from = lerpAutomation(current, item.offset, $time);
-        const peer = channel === "width" ? "height" : "width";
-        const other = transformTrack(item, peer);
+        const peer = channel === "scaleX" ? "scaleY" : "scaleX";
+        const other = item.transform[peer];
         const peerValue = Math.abs(from) > 1e-6 ? lerpAutomation(other, item.offset, $time) * value / from : value;
-        next = replaceTransformTrack(next, peer, editTransform(other, elapsed, peerValue, record));
+        transform[peer] = editTransform(other, elapsed, peerValue, record);
       }
-      return next;
+      return { ...item, transform };
     });
   }
 </script>
@@ -102,7 +106,7 @@
       <h4 class="w-[4.5rem] text-[var(--channel)]">{row.label}</h4>
       {#each row.axes as channel}
         {@const entry = channels[channel]}
-        {@const automation = transformTrack(clip, channel)}
+        {@const automation = clip.transform[channel]}
         <div class="flex items-center gap-0.5">
           <label class="flex items-center gap-1 text-[var(--muted)]" title={`${row.label} ${entry.label}${entry.units}`}>
             {entry.label}
@@ -134,11 +138,11 @@
       <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]">
         <label>Start <input class="editor-control w-14 px-1" type="number" step="0.1" value={track.offset} on:change={(event) => {
           const offset = event.currentTarget.valueAsNumber;
-          if (Number.isFinite(offset)) update((item) => replaceTransformTrack(item, channel, { ...transformTrack(item, channel), offset }));
+          if (Number.isFinite(offset)) updateTrack(channel, (track) => ({ ...track, offset }));
         }} /> s</label>
         <label>Span <input class="editor-control w-14 px-1" type="number" min="0.001" step="0.1" value={track.duration} on:change={(event) => {
           const duration = event.currentTarget.valueAsNumber;
-          if (Number.isFinite(duration) && duration > 0) update((item) => replaceTransformTrack(item, channel, { ...transformTrack(item, channel), duration }));
+          if (Number.isFinite(duration) && duration > 0) updateTrack(channel, (track) => ({ ...track, duration }));
         }} /> s</label>
         <button type="button" class="editor-control px-1.5 disabled:opacity-50" disabled={!withinClip} title="Add playhead key (K)" on:click={keyPlayhead}>+ Playhead key</button>
       </div>

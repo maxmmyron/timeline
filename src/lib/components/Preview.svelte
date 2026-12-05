@@ -1,9 +1,8 @@
 <script lang="ts">
   import { openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, timelineTracks, videoClips } from "$lib/stores";
   import { getClipSourceTime } from "$lib/clip-timing";
-  import { lerpAutomation } from "$lib/utils";
   import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, type Box, type Corner, type Guide } from "$lib/preview-transform";
-  import { editTransform, rotationTrack, sampleRotation, shouldRecordTransform } from "$lib/transform-automation";
+  import { editTransform, sampleTransform, shouldRecordTransform, type VisualClip } from "$lib/transform-automation";
   import Icon from "./Icon.svelte";
   import TimelineLayers from "./TimelineLayers.svelte";
   import { clipsOnEnabledTracks, isTrackLocked } from "$lib/timeline-tracks";
@@ -17,15 +16,16 @@
   let stage: HTMLDivElement;
   let camera: PreviewCamera = { x: 0, y: 0, zoom: 1 };
   let guides: Guide[] = [];
+  type TransformEdit = { time: number; box: Box; sample: ReturnType<typeof sampleTransform>; record: boolean };
   let drag: {
     pointer: number;
-    target: App.VideoClip | App.ImageClip;
+    target: VisualClip;
     corner?: Corner;
     rotate: boolean;
     angle?: { previous: number; total: number };
     x: number;
     y: number;
-    started?: { time: number; box: Box; record: boolean };
+    started?: TransformEdit;
     resizeDelta?: { x: number; y: number };
   } | null = null;
 
@@ -37,8 +37,9 @@
   $: scale = fitScale * view.zoom;
   $: visibleClips = clipsOnEnabledTracks($videoClips, $timelineTracks);
   $: active = visibleClips.find((clip) => clip.uuid === $selected?.[0] && !isTrackLocked($timelineTracks, clip.trackId) && getClipSourceTime(clip, $time) !== null);
-  $: bounds = active && clipBounds(active, $time, width, height);
-  $: rotation = active ? sampleRotation(active, $time) : 0;
+  $: transformSample = active && sampleTransform(active, $time);
+  $: bounds = active && transformSample && clipBounds(active.media.dimensions, transformSample, width, height);
+
   $: recording = active && shouldRecordTransform(active.uuid, $openTransformAutomation, $recordTransformDrags);
   $: aspectLocked = active?.lockAspectRatio ?? true;
   $: if (drag && (drag.target.uuid !== $selected?.[0] || isTrackLocked($timelineTracks, drag.target.trackId) || !visibleClips.some((clip) => clip.uuid === drag?.target.uuid))) {
@@ -78,24 +79,28 @@
     stage.setPointerCapture(event.pointerId);
   }
 
-  function applyBox(clip: App.VideoClip | App.ImageClip, before: Box, next: Box, at: number, resize: boolean, record: boolean) {
-    const matrix: App.Matrix = [...clip.matrix];
+  function applyBox(clip: VisualClip, { box: before, time: at, sample, record }: TransformEdit, next: Box, resize: boolean) {
+    const { x, y, scaleX, scaleY } = clip.transform;
     const elapsed = at - clip.offset;
-    const x = (next.x - before.x) + (next.width - before.width) / 2;
-    const y = (next.y - before.y) + (next.height - before.height) / 2;
-    if (Math.abs(x) > 1e-6) matrix[4] = editTransform(matrix[4], elapsed, lerpAutomation(matrix[4], clip.offset, at) + x, record);
-    if (Math.abs(y) > 1e-6) matrix[5] = editTransform(matrix[5], elapsed, lerpAutomation(matrix[5], clip.offset, at) + y, record);
-    if (resize && Math.abs(next.width - before.width) > 1e-6) {
-      matrix[0] = editTransform(matrix[0], elapsed, lerpAutomation(matrix[0], clip.offset, at) * next.width / before.width, record);
-    }
-    if (resize && Math.abs(next.height - before.height) > 1e-6) {
-      matrix[3] = editTransform(matrix[3], elapsed, lerpAutomation(matrix[3], clip.offset, at) * next.height / before.height, record);
-    }
-    updateVisual(clip, { matrix });
+    const dx = (next.x - before.x) + (next.width - before.width) / 2;
+    const dy = (next.y - before.y) + (next.height - before.height) / 2;
+    // Restore the original channel if the pointer returns to its starting value.
+    updateTransform(clip, {
+      x: Math.abs(dx) > 1e-6 ? editTransform(x, elapsed, sample.x + dx, record) : x,
+      y: Math.abs(dy) > 1e-6 ? editTransform(y, elapsed, sample.y + dy, record) : y,
+      scaleX: resize && Math.abs(next.width - before.width) > 1e-6
+        ? editTransform(scaleX, elapsed, sample.scaleX * next.width / before.width, record) : scaleX,
+      scaleY: resize && Math.abs(next.height - before.height) > 1e-6
+        ? editTransform(scaleY, elapsed, sample.scaleY * next.height / before.height, record) : scaleY,
+    });
   }
 
-  function updateVisual(clip: Pick<App.VideoClip | App.ImageClip, "uuid" | "type">, changes: Partial<App.VisualTransform>) {
-    updateTimelineClip(clip, (current) => ({ ...current, ...changes }));
+  function applyRotation(clip: VisualClip, at: number, angle: number, record: boolean) {
+    updateTransform(clip, { rotation: editTransform(clip.transform.rotation, at - clip.offset, angle, record) });
+  }
+
+  function updateTransform(clip: VisualClip, changes: Partial<App.Transform>) {
+    updateTimelineClip(clip, (current) => ({ ...current, transform: { ...current.transform, ...changes } }));
   }
 
   function moveDrag(event: PointerEvent) {
@@ -105,12 +110,13 @@
     if (!drag.started) {
       if (Math.hypot(dx, dy) < 3) return;
       $paused = true;
-      const box = clipBounds(drag.target, $time, width, height);
+      const sample = sampleTransform(drag.target, $time);
+      const box = clipBounds(drag.target.media.dimensions, sample, width, height);
       if (drag.corner && (box.width <= 0 || box.height <= 0)) return;
-      drag.started = { time: $time, box, record: shouldRecordTransform(drag.target.uuid, $openTransformAutomation, $recordTransformDrags) };
+      drag.started = { time: $time, box, sample, record: shouldRecordTransform(drag.target.uuid, $openTransformAutomation, $recordTransformDrags) };
     }
-    const { box, time: at, record } = drag.started;
-    const rotation = sampleRotation(drag.target, at);
+    const started = drag.started;
+    const { box, time: at, sample: { rotation }, record } = started;
     if (drag.rotate) {
       const center = boxCenter(box);
       const rect = stage.getBoundingClientRect();
@@ -121,7 +127,7 @@
       state.total += angleDelta(state.previous, angle);
       state.previous = angle;
       const angleValue = event.shiftKey ? Math.round(state.total / 15) * 15 : state.total;
-      updateVisual(drag.target, { rotation: editTransform(rotationTrack(drag.target), at - drag.target.offset, angleValue, record) });
+      applyRotation(drag.target, at, angleValue, record);
       return;
     }
     const delta = { x: dx / scale, y: dy / scale };
@@ -132,20 +138,21 @@
       const extent = rotatedBounds(box, rotation);
       const result = moveBox(extent, delta, width, height, scale, !event.shiftKey);
       guides = result.guides;
-      applyBox(drag.target, box, { ...box, x: box.x + (result.box.x - extent.x), y: box.y + (result.box.y - extent.y) }, at, false, record);
+      applyBox(drag.target, started, { ...box, x: box.x + (result.box.x - extent.x), y: box.y + (result.box.y - extent.y) }, false);
     }
   }
 
   function updateResize(modifiers: Pick<MouseEvent, "shiftKey" | "ctrlKey">) {
     if (!drag?.corner || !drag.started || !drag.resizeDelta) return;
-    const { box, time: at, record } = drag.started;
+    const started = drag.started;
+    const { box, sample: { rotation } } = started;
     const result = resizeBox(box, drag.corner, drag.resizeDelta, width, height, scale, true, {
-      rotation: sampleRotation(drag.target, at),
+      rotation,
       centered: modifiers.shiftKey,
       locked: modifiers.ctrlKey || (drag.target.lockAspectRatio ?? true),
     });
     guides = result.guides;
-    applyBox(drag.target, box, result.box, at, true, record);
+    applyBox(drag.target, started, result.box, true);
   }
 
   function onResizeModifier(event: KeyboardEvent) {
@@ -159,7 +166,7 @@
   }
 
   function resizeWithKeys(event: KeyboardEvent, corner: Corner) {
-    if (!active || !bounds?.width || !bounds.height) return;
+    if (!active || !transformSample || !bounds?.width || !bounds.height) return;
     const delta = { x: 0, y: 0 };
     if (event.key === "ArrowLeft") delta.x = -1;
     else if (event.key === "ArrowRight") delta.x = 1;
@@ -168,16 +175,16 @@
     else return;
     event.preventDefault();
     $paused = true;
-    const next = resizeBox(bounds, corner, delta, width, height, scale, false, { rotation, centered: event.shiftKey, locked: event.ctrlKey || aspectLocked });
-    applyBox(active, bounds, next.box, $time, true, !!recording);
+    const next = resizeBox(bounds, corner, delta, width, height, scale, false, { rotation: transformSample.rotation, centered: event.shiftKey, locked: event.ctrlKey || aspectLocked });
+    applyBox(active, { time: $time, box: bounds, sample: transformSample, record: !!recording }, next.box, true);
   }
 
   function rotateWithKeys(event: KeyboardEvent) {
-    if (!active || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    if (!active || !transformSample || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     event.preventDefault();
     $paused = true;
     const step = event.shiftKey ? 15 : 1;
-    updateVisual(active, { rotation: editTransform(rotationTrack(active), $time - active.offset, rotation + (event.key === "ArrowRight" ? step : -step), !!recording) });
+    applyRotation(active, $time, transformSample.rotation + (event.key === "ArrowRight" ? step : -step), !!recording);
   }
 </script>
 
@@ -222,7 +229,8 @@
       {/each}
     </div>
 
-    {#if bounds && bounds.width > 0 && bounds.height > 0}
+    {#if bounds && transformSample && bounds.width > 0 && bounds.height > 0}
+      {@const rotation = transformSample.rotation}
       <div class="pointer-events-none absolute z-20 border border-[var(--accent)]" style:left="{bounds.x * scale}px" style:top="{bounds.y * scale}px" style:width="{bounds.width * scale}px" style:height="{bounds.height * scale}px" style:transform="rotate({rotation}deg)">
         <span class="absolute left-1/2 top-0 h-6 w-px -translate-y-full bg-[var(--accent)]" aria-hidden="true"></span>
         <span class="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--accent)]" aria-hidden="true"></span>
@@ -230,7 +238,7 @@
           <span class="block" style:transform="rotate({-rotation}deg)" aria-hidden="true">↻</span>
         </button>
         <button type="button" data-aspect-lock class="editor-control pointer-events-auto absolute -top-2.5 left-full ml-2 grid h-5 w-5 place-items-center p-0.5" style:transform="rotate({-rotation}deg)" aria-label="Lock aspect ratio" aria-pressed={aspectLocked} title={aspectLocked ? "Unlock aspect ratio" : "Lock aspect ratio"} on:click={() => {
-          if (active) updateVisual(active, { lockAspectRatio: !aspectLocked });
+          if (active) updateTimelineClip(active, (current) => ({ ...current, lockAspectRatio: !aspectLocked }));
         }}>
           <Icon name={aspectLocked ? "Link" : "Unlink"} color="currentColor" />
         </button>

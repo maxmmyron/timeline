@@ -1,29 +1,17 @@
-import { createAutomation, lerpAutomation } from "$lib/utils";
+import { lerpAutomation } from "$lib/utils";
 
 export type VisualClip = App.VideoClip | App.ImageClip;
-export type TransformChannel = "x" | "y" | "width" | "height" | "rotation";
-type TransformKind = "position" | "scale" | "rotation";
+export type TransformChannel = keyof App.Transform;
+type TransformKind = App.Transform[TransformChannel]["type"];
 
-export function rotationTrack(clip: VisualClip): App.Automation<"rotation"> {
-  if (typeof clip.rotation === "object") return clip.rotation;
-  return { ...createAutomation<"rotation">("rotation", clip.media.duration, { initial: clip.rotation ?? 0 }), uuid: `${clip.uuid}-rotation` };
-}
-
-export function sampleRotation(clip: Pick<VisualClip, "rotation" | "offset">, at: number) {
-  return typeof clip.rotation === "object" ? lerpAutomation(clip.rotation, clip.offset, at) : clip.rotation ?? 0;
-}
-
-export function transformTrack(clip: VisualClip, channel: TransformChannel): App.Automation<TransformKind> {
-  if (channel === "rotation") return rotationTrack(clip);
-  return clip.matrix[{ x: 4, y: 5, width: 0, height: 3 }[channel] as 0 | 3 | 4 | 5];
-}
-
-export function replaceTransformTrack(clip: VisualClip, channel: TransformChannel, track: App.Automation<TransformKind>): VisualClip {
-  if (channel === "rotation") return { ...clip, rotation: { ...track, type: "rotation" } };
-  const matrix: App.Matrix = [...clip.matrix];
-  if (channel === "x" || channel === "y") matrix[channel === "x" ? 4 : 5] = { ...track, type: "position" };
-  else matrix[channel === "width" ? 0 : 3] = { ...track, type: "scale" };
-  return { ...clip, matrix };
+export function sampleTransform({ transform, offset }: Pick<VisualClip, "transform" | "offset">, at: number) {
+  return {
+    x: lerpAutomation(transform.x, offset, at),
+    y: lerpAutomation(transform.y, offset, at),
+    scaleX: lerpAutomation(transform.scaleX, offset, at),
+    scaleY: lerpAutomation(transform.scaleY, offset, at),
+    rotation: lerpAutomation(transform.rotation, offset, at),
+  };
 }
 
 export function shouldRecordTransform(clipId: string, openClipId: string | null, enabled: boolean) {

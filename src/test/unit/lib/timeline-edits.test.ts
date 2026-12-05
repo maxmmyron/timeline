@@ -6,7 +6,8 @@ import { audioClips, selected, time, timelineTracks, trackTargets, videoClips } 
 import { addMediaToTimeline, deleteSelectedClip, duplicateSelectedClip, getClipBoundary, removeTimelineClipsUsingMedia, splitClip, splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
 import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
 import { addTrack, moveClipToTrack, toggleTrack } from "$lib/track-edits";
-import { createClip, lerpAutomation } from "$lib/utils";
+import { sampleTransform } from "$lib/transform-automation";
+import { createClip } from "$lib/utils";
 
 const makeVideo = () => createClip<"video">({
   type: "video", title: "Sample", uuid: "sample", duration: 10, dimensions: [320, 240], audioSrc: "blob:sample", videoSrc: "blob:sample",
@@ -31,7 +32,9 @@ describe("timeline slicing", () => {
 
   it("preserves source timing and transform/effect values on both sides of a cut", () => {
     const clip = makeVideo();
-    clip.matrix[4].curves = [[0, 0], [1, 100]];
+    clip.transform.x.curves = [[0, 0], [1, 100]];
+    clip.transform.rotation.offset = 0.5;
+    clip.transform.rotation.curves = [[0, 0], [1, 180]];
     clip.effects = [createEffect("fade-in")];
     const [left, right] = splitClip(clip, 5)!;
     expect(left.uuid).toBe(clip.uuid);
@@ -39,8 +42,10 @@ describe("timeline slicing", () => {
     expect([getClipDuration(left), getClipDuration(right)]).toEqual([1, 6]);
     expect(getClipSourceTime(left, 4.5)).toBe(2.5);
     expect(getClipSourceTime(right, 5)).toBe(3);
-    expect(lerpAutomation(right.matrix[4], right.offset, 7)).toBeCloseTo(lerpAutomation(clip.matrix[4], clip.offset, 7));
-    expect(right.matrix[4].curves).not.toBe(left.matrix[4].curves);
+    expect(sampleTransform(left, 4.75)).toEqual(sampleTransform(clip, 4.75));
+    expect(sampleTransform(right, 7)).toEqual(sampleTransform(clip, 7));
+    expect(right.transform.x.curves).not.toBe(left.transform.x.curves);
+    expect(right.transform.rotation.curves).not.toBe(left.transform.rotation.curves);
     expect(sampleEffects(left.effects!, 0.75)[0].amount).toBeCloseTo(sampleEffects(clip.effects, 0.75 / 7)[0].amount);
     expect(sampleEffects(right.effects!, 0.1)[0].amount).toBeCloseTo(sampleEffects(clip.effects, 1.6 / 7)[0].amount);
     expect(right.effects![0].points).not.toBe(left.effects![0].points);
@@ -158,17 +163,27 @@ describe("timeline selection shortcuts", () => {
   it("duplicates in the same track after the original and selects the copy", () => {
     const clip = makeVideo();
     clip.effects = [createEffect("blur")];
-    clip.matrix[4].curves = [[0, 4], [1, 20]];
+    clip.lockAspectRatio = false;
+    clip.transform.x.curves = [[0, 4], [1, 20]];
+    clip.transform.rotation.curves = [[0, 45], [1, 90]];
     videoClips.set([clip]);
     selected.set([clip.uuid, clip.type]);
     duplicateSelectedClip();
     const [original, copy] = get(videoClips);
     expect(original).toBe(clip);
-    expect(copy).toMatchObject({ offset: 11, start: 2, end: 1 });
+    expect(copy).toMatchObject({ offset: 11, start: 2, end: 1, lockAspectRatio: false });
     expect(copy.uuid).not.toBe(clip.uuid);
     expect(copy.effects?.[0].points).not.toBe(clip.effects[0].points);
-    expect(copy.matrix[4].curves).toEqual(clip.matrix[4].curves);
-    expect(copy.matrix[4].curves).not.toBe(clip.matrix[4].curves);
+    expect(copy.transform).not.toBe(clip.transform);
+    for (const channel of ["x", "y", "scaleX", "scaleY", "rotation"] as const) {
+      const source = clip.transform[channel];
+      const clone = copy.transform[channel];
+      expect(clone.uuid).not.toBe(source.uuid);
+      expect(clone).toEqual({ ...source, uuid: clone.uuid });
+      expect(clone.curves).not.toBe(source.curves);
+
+    }
+    expect(sampleTransform(copy, copy.offset + 2)).toEqual(sampleTransform(clip, clip.offset + 2));
     expect(get(selected)).toEqual([copy.uuid, "video"]);
   });
   it("toggles off only when the selected clip is clicked again", () => {

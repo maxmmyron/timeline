@@ -172,11 +172,39 @@ try {
     await drag({ from: insertion, to: dragTo });
     keys = await called("volumeGraphKeys");
     assert.ok(Math.abs(keys[2][0] - 0.8) < 0.02 && Math.abs(keys[2][1] - 0.8) < 0.04);
-    await click(await called("controlCenter", "Automation key 3"));
-    await press("\uE017"); // Delete the focused key, not the clip.
+    const beforeShift = keys[2];
+    const keyCenter = await called("controlCenter", "Automation key 3");
+    await perform(
+      keyboard([key("keyDown", "\uE008"), { type: "pause" }, { type: "pause" }, { type: "pause" }, key("keyUp", "\uE008")]),
+      pointerActions([...grab(keyCenter), move({ x: keyCenter.x - 24, y: keyCenter.y - 6 }, 100), up]),
+    );
+    keys = await called("volumeGraphKeys");
+    assert.ok(keys[2][0] < beforeShift[0], "Shift-drag should move along the dominant axis");
+    assert.equal(keys[2][1], beforeShift[1], "Shift-drag should preserve the other axis");
+
+    await click(insertion); // Focus the plot without changing the selected key.
+    await press("\uE017"); // Delete.
+    await press("\uE003"); // Backspace with no key left selected must not delete the clip.
     assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [0.25, 1], [1, 1]]);
+    await called("focusVolumeKey", 1);
+    await press("\uE017"); // The first key cannot be removed.
+    assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [0.25, 1], [1, 1]]);
+    await called("focusVolumeKey", 2);
+    await press("\uE003");
+    assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [1, 1]]);
+    await press("\uE006"); // Return restores the playhead key from the plot.
     assert.deepEqual(await called("lockPendingVolumeKey"), [[0, 1], [0.25, 1], [1, 1]]);
-    console.log("PASS volume-automation: keyboard insertion, Ctrl-click, drag, deletion, and rejecting a locked draft");
+    await press("\uE017"); // With the graph closed, Delete removes the clip again.
+    assert.equal(await called("volumeGraphKeys"), null);
+    console.log("PASS volume-automation: insertion, constrained drag, focus-scoped deletion, protected endpoints, and rejecting a locked draft");
+
+    const loop = await called("loopControlScene");
+    assert.deepEqual(await called("loopControlState"), [false, "false"]);
+    await click(loop);
+    assert.deepEqual(await called("loopControlState"), [true, "true"]);
+    await press("l");
+    assert.deepEqual(await called("loopControlState"), [false, "false"]);
+    console.log("PASS loop icon: starts off and tracks both click and shortcut");
 
     await drag(await called("trimScene"));
     assert.deepEqual(await called("trimTimings"), [[1.25, 1.75, 0, 0], [4, 2, 0, 0]]);

@@ -1,6 +1,6 @@
 import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, rotatedCorner } from "$lib/preview-transform";
 import { createAutomation, createClip, lerpAutomation } from "$lib/utils";
-import { editTransform, sampleRotation, shouldRecordTransform } from "$lib/transform-automation";
+import { editTransform, sampleTransform, shouldRecordTransform } from "$lib/transform-automation";
 import { describe, expect, it } from "vitest";
 
 const box = { x: 100, y: 100, width: 200, height: 100 };
@@ -8,10 +8,11 @@ const box = { x: 100, y: 100, width: 200, height: 100 };
 describe("preview transforms", () => {
   it("measures the transformed clip in output pixels, independent of preview size", () => {
     const clip = createClip<"image">({ type: "image", uuid: "source", title: "Still", duration: 5, videoSrc: "blob:still", dimensions: [320, 200] });
-    clip.matrix[0].staticVal = 0.5;
-    clip.matrix[4].staticVal = 40;
-    clip.matrix[5].staticVal = -15;
-    expect(clipBounds(clip, 0, 640, 480)).toEqual({ x: 280, y: 125, width: 160, height: 200 });
+    clip.transform.scaleX.staticVal = 0.5;
+    clip.transform.scaleY.staticVal = -0.75;
+    clip.transform.x.staticVal = 40;
+    clip.transform.y.staticVal = -15;
+    expect(clipBounds(clip.media.dimensions, sampleTransform(clip, 0), 640, 480)).toEqual({ x: 280, y: 150, width: 160, height: 150 });
   });
 
   it("snaps two axes independently when translating toward an output corner", () => {
@@ -98,11 +99,8 @@ describe("preview transforms", () => {
 
   it("records and samples animated rotation while retaining the original rotation at the endpoints", () => {
     const clip = createClip<"image">({ type: "image", uuid: "still", title: "Still", duration: 8, videoSrc: "blob:still", dimensions: [320, 200] }, { offset: 5 });
-    clip.rotation = editTransform(createAutomation<"rotation">("rotation", 8, { initial: 0 }), 4, 90, true);
-    expect(sampleRotation(clip, 5)).toBe(0);
-    expect(sampleRotation(clip, 7)).toBe(45);
-    expect(sampleRotation(clip, 9)).toBe(90);
-    expect(sampleRotation(clip, 13)).toBe(0);
+    clip.transform.rotation = editTransform(clip.transform.rotation, 4, 90, true);
+    expect([5, 7, 9, 13].map((at) => sampleTransform(clip, at).rotation)).toEqual([0, 45, 90, 0]);
   });
 
   it("adjusts the entire animation without creating or moving keys when recording is off", () => {

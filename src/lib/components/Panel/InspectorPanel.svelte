@@ -7,7 +7,8 @@
   import { keyAutomationAt } from "$lib/transform-automation";
   import IconButton from "../IconButton.svelte";
   import ScalarSetting from "./Inspector/ScalarSetting.svelte";
-  import AutomationGraph from "./Inspector/AutomationGraph.svelte";
+  import AutomationCurve from "./AutomationCurve.svelte";
+  import { unit, type EffectPoint } from "$lib/effects";
 
   import TransformAutomation from "./Inspector/TransformAutomation.svelte";
   import NodePanel from "./NodePanel.svelte";
@@ -24,7 +25,11 @@
 
   $: locked = isTrackLocked($timelineTracks, clip.trackId);
   $: if (locked) resetAudioDraft();
+  $: if (volumeOpen && !locked && volume && !volume.curves.length) {
+    volume = { ...volume, curves: [[0, volume.staticVal], [1, volume.staticVal]] };
+  }
   $: if (volume && !locked) saveAudio(volume, pan);
+  $: volumeProgress = volume ? unit(($time - clip.offset - volume.offset) / Math.max(0.001, volume.duration)) : 0;
   $: if (volumeOpen && !locked) claimAutomationKey(keyVolume);
   else releaseAutomationKey(keyVolume);
 
@@ -34,6 +39,10 @@
     if (locked || !volume || getClipSourceTime(clip, $time) === null) return;
     $paused = true;
     volume = keyAutomationAt(volume, $time - clip.offset, lerpAutomation(volume, clip.offset, $time));
+  }
+
+  function editVolumePoints(points: EffectPoint[]) {
+    if (volume && !locked) volume = { ...volume, curves: points.map(({ x, y }) => [x, y]) };
   }
 
   function resetAudioDraft() {
@@ -95,7 +104,15 @@
             <h3>Automation: Volume</h3>
             <IconButton name="Close" alt="Close volume automation" on:click={() => (volumeOpen = false)} />
           </div>
-          <AutomationGraph bind:automation={volume} addPlayheadKey={keyVolume} />
+          <div class="my-1 flex flex-wrap gap-2">
+            <ScalarSetting name="Duration" bind:scalar={volume.duration} props={{ min: 0.01, max: Infinity, step: 0.01 }} strictBounds />
+            <ScalarSetting name="Offset" bind:scalar={volume.offset} props={{ min: 0, max: volume.duration, step: 0.01 }} strictBounds />
+          </div>
+          <AutomationCurve name="Volume automation" points={volume.curves.map(([x, y]) => ({ x, y }))}
+            progress={volumeProgress} value={lerpAutomation(volume, clip.offset, $time)}
+            min={volume.staticVal - 1} max={volume.staticVal + 1} timeWindow={volume} valueFactor={1} unitLabel=""
+            smooth={false} insertWithCtrl addPlayheadKey={keyVolume} on:change={(event) => editVolumePoints(event.detail)} />
+          <p class="text-[11px] text-[var(--muted)]">Ctrl-click to add a key, or focus the graph and press Enter to key the playhead. Shift-drag to constrain movement.</p>
         </section>
       {/if}
     {/if}

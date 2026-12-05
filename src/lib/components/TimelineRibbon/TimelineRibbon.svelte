@@ -109,7 +109,7 @@
     <span class="hidden w-9 text-right text-[11px] tabular-nums sm:inline">{Math.round($scale * 100)}%</span>
   </div>
   <div class="ml-auto flex items-center gap-0.5">
-    <button type="button" class="editor-control h-6 px-1.5" aria-pressed={$loopPlayback} title="Loop the timeline (L)" aria-keyshortcuts="L" on:click={() => ($loopPlayback = !$loopPlayback)}>Loop</button>
+    <IconButton name="Loop" alt="Loop the timeline (L)" aria-keyshortcuts="L" toggles bind:toggled={$loopPlayback} />
     <IconButton
       name="BeginningSkip"
       alt="Skip to start"

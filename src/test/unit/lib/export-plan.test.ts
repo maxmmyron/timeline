@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sampleClipFrame } from "$lib/clip-frame";
+import { isStaticStill, sampleClipFrame } from "$lib/clip-frame";
 import { getTimelineEnd } from "$lib/clip-timing";
 import { clipsInRenderOrder, DEFAULT_TRACKS } from "$lib/timeline-tracks";
 import { createEffect } from "$lib/effects";
 import { outputFrameCount, planExport } from "$lib/export-plan";
-import { createAutomation, createClip } from "$lib/utils";
+import { createClip } from "$lib/utils";
 
 function still() {
   return createClip<"image">({ type: "image", uuid: "image", title: "Still", videoSrc: "blob:still", dimensions: [640, 480], duration: 5 }, { offset: 2 });
@@ -92,24 +92,42 @@ describe("export planning", () => {
     expect(plan.clips.map(({ clip }) => clip.uuid)).toEqual([sound.uuid, low.uuid, high.uuid]);
     expect(plan.clips[1]).toMatchObject({ src: "blob:still", clip: { offset: 2 } });
     expect(structuredClone(plan)).toEqual(plan);
-    low.matrix[0].staticVal = 99;
-    expect(sampleClipFrame(plan.clips[1].clip, 4, 1)).toMatchObject({ scaleX: 1 });
+    low.transform.scaleX.staticVal = 99;
+    low.transform.rotation.curves.push([0, 90]);
+    expect(sampleClipFrame(plan.clips[1].clip, 4, 1)).toMatchObject({ scaleX: 1, rotation: 0 });
+  });
+});
+
+describe("export still caching", () => {
+  it("allows constant transforms and bypassed effects but rejects changing rotation or enabled effects", () => {
+    const clip = still();
+    clip.transform.rotation.curves = [[0, 45], [1, 45]];
+    const fade = { ...createEffect("fade-in"), enabled: false };
+    clip.effects = [createEffect("blur"), fade];
+    expect(isStaticStill(clip)).toBe(true);
+    clip.transform.rotation.curves[1][1] = 90;
+    expect(isStaticStill(clip)).toBe(false);
+    clip.transform.rotation.curves[1][1] = 45;
+    fade.enabled = true;
+    expect(isStaticStill(clip)).toBe(false);
   });
 });
 
 describe("shared preview and export frame sampling", () => {
   it("samples position, scale, rotation and ordered visual effects, omitting bypassed filters", () => {
     const clip = still();
-    clip.matrix[4].curves = [[0, 0], [1, 100]];
-    clip.matrix[0].staticVal = 0.5;
-    clip.rotation = createAutomation<"rotation">("rotation", 5, { initial: 60 });
+    clip.transform.x.curves = [[0, 0], [1, 100]];
+    clip.transform.y.staticVal = -20;
+    clip.transform.scaleX.staticVal = 0.5;
+    clip.transform.scaleY.curves = [[0, 1], [1, 2]];
+    clip.transform.rotation.curves = [[0, 30], [1, 90]];
     const blur = createEffect("blur");
     const distort = createEffect("distort");
     clip.effects = [distort, { ...blur, enabled: false }, createEffect("fade-out")];
     expect(sampleClipFrame(clip, 1, 1)).toBeNull();
     expect(sampleClipFrame(clip, 7, 1)).toBeNull();
     const sample = sampleClipFrame(clip, 4.5, 1);
-    expect(sample).toMatchObject({ kind: "visual", x: 50, scaleX: 0.5, rotation: 60 });
+    expect(sample).toMatchObject({ kind: "visual", x: 50, y: -20, scaleX: 0.5, scaleY: 1.5, rotation: 60 });
     expect(sample?.effects.map(({ kind }) => kind)).toEqual(["distort", "fade-out"]);
   });
 

@@ -8,6 +8,7 @@ describe("clip effect automation", () => {
     const points = [{ x: 0, y: 0 }, { x: 0.5, y: 1 }, { x: 1, y: 0.5 }];
     expect(sampleCurve(points, -1)).toBe(0);
     expect(sampleCurve(points, 0.125)).toBeCloseTo(0.15625);
+    expect(sampleCurve(points, 0.125, false)).toBeCloseTo(0.25);
     expect(sampleCurve(points, 0.5)).toBe(1);
     expect(sampleCurve(points, 0.75)).toBe(0.75);
     expect(sampleCurve(points, 2)).toBe(0.5);

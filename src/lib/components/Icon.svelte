@@ -51,6 +51,7 @@
     SpeakerOff: `<path d="M3 8h3l4-3v10l-4-3H3Zm10 0 4 4m0-4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
     Lock: `<rect x="4.5" y="9" width="11" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6a3 3 0 0 1 6 0v3m-3 3v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
     Unlock: `<rect x="4.5" y="9" width="11" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6a3 3 0 0 1 5.7-1.3M10 12v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
+    Loop: `<path d="m13 2.5 3 3-3 3M4 9V8a2.5 2.5 0 0 1 2.5-2.5H16m-9 12-3-3 3-3m9-.5v1a2.5 2.5 0 0 1-2.5 2.5H4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
     ZoomIn: `<path d="M10 7L10 13" stroke="currentColor" stroke-width="1.5"/>
 <path d="M7 10H13" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="10" cy="10" r="6.25" stroke="currentColor" stroke-width="1.5"/>
