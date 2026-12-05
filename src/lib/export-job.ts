@@ -1,8 +1,5 @@
 import { usesVisualEffect, type ExportPlan } from "$lib/export-plan";
-import type { ExportProgress, ExportResult } from "$lib/export-renderer";
-import type { WorkerRequest, WorkerResponse } from "$lib/export-worker";
-
-type Reporter = (progress: ExportProgress) => void;
+import { exportMonitorSize, type ExportReporter, type ExportResult, type WorkerRequest, type WorkerResponse } from "$lib/export-protocol";
 
 async function readAssets(plan: ExportPlan, signal: AbortSignal) {
   const sources = new Map(plan.clips.map(({ src, clip }) => [src, clip.media.title]));
@@ -19,7 +16,7 @@ async function readAssets(plan: ExportPlan, signal: AbortSignal) {
   return new Map(entries);
 }
 
-async function renderInWorker(request: WorkerRequest, signal: AbortSignal, report: Reporter, preview: HTMLCanvasElement) {
+async function renderInWorker(request: WorkerRequest, signal: AbortSignal, report: ExportReporter, preview: HTMLCanvasElement) {
   let worker: Worker;
   try { worker = new Worker(new URL("./export-worker.ts", import.meta.url), { type: "module" }); }
   catch { return null; }
@@ -58,7 +55,7 @@ async function renderInWorker(request: WorkerRequest, signal: AbortSignal, repor
   }
 }
 
-export async function renderExport(plan: ExportPlan, preview: HTMLCanvasElement, signal: AbortSignal, report: Reporter) {
+export async function renderExport(plan: ExportPlan, preview: HTMLCanvasElement, signal: AbortSignal, report: ExportReporter): Promise<ExportResult> {
   signal.throwIfAborted();
   report({ text: "Preparing media…", progress: null });
   // Resolve the snapshot's object URLs before loading the heavyweight renderer or starting a worker.
@@ -71,9 +68,9 @@ export async function renderExport(plan: ExportPlan, preview: HTMLCanvasElement,
   }
   const [{ renderOffline }, { makeDocumentCanvas }] = await Promise.all([import("$lib/export-renderer"), import("$lib/export-painter")]);
   signal.throwIfAborted();
-  const ratio = Math.min(1, 480 / plan.width, 270 / plan.height);
-  preview.width = Math.max(1, Math.round(plan.width * ratio));
-  preview.height = Math.max(1, Math.round(plan.height * ratio));
+  const size = exportMonitorSize(plan.width, plan.height);
+  preview.width = size.width;
+  preview.height = size.height;
   const context = preview.getContext("2d", { alpha: false });
   return renderOffline(plan, assets, {
     makeCanvas: makeDocumentCanvas, signal, report, yieldToUI: true,

@@ -1,14 +1,6 @@
-import type { ExportPlan } from "$lib/export-plan";
 import { paintContext } from "$lib/export-painter";
-import { renderOffline, type ExportProgress, type ExportResult } from "$lib/export-renderer";
-
-export type WorkerRequest = { plan: ExportPlan; assets: Map<string, Blob>; blur: boolean };
-export type WorkerResponse =
-  | { type: "unsupported" | "ready" }
-  | { type: "progress"; status: ExportProgress }
-  | { type: "preview"; bitmap: ImageBitmap }
-  | { type: "done"; result: ExportResult }
-  | { type: "error"; message: string };
+import { exportMonitorSize, type WorkerRequest, type WorkerResponse } from "$lib/export-protocol";
+import { renderOffline } from "$lib/export-renderer";
 
 const makeCanvas = (width: number, height: number) => new OffscreenCanvas(width, height);
 
@@ -34,8 +26,8 @@ self.addEventListener("message", async ({ data }: MessageEvent<WorkerRequest>) =
   send({ type: "ready" });
   try {
     const { plan, assets } = data;
-    const ratio = Math.min(1, 480 / plan.width, 270 / plan.height);
-    const preview = makeCanvas(Math.max(1, Math.round(plan.width * ratio)), Math.max(1, Math.round(plan.height * ratio)));
+    const size = exportMonitorSize(plan.width, plan.height);
+    const preview = makeCanvas(size.width, size.height);
     const ctx = paintContext(preview, { alpha: false });
     const result = await renderOffline(plan, assets, {
       makeCanvas,

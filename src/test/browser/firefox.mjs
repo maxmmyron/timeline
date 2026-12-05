@@ -104,17 +104,25 @@ try {
     return data;
   }
 
+  const perform = (...actions) => send("input.performActions", { context, actions });
   const pointerActions = (actions) => ({ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions });
-  const pointer = (...actions) => send("input.performActions", { context, actions: [pointerActions(actions)] });
+  const pointer = (...actions) => perform(pointerActions(actions));
   const key = (type, value) => ({ type, value });
   const keyboard = (actions) => ({ type: "key", id: "keyboard", actions });
-  const press = (value) => send("input.performActions", { context, actions: [keyboard([key("keyDown", value), key("keyUp", value)])] });
+  const press = (value) => perform(keyboard([key("keyDown", value), key("keyUp", value)]));
   const move = (point, duration = 0) => ({ type: "pointerMove", origin: "viewport", duration, ...point });
   const down = { type: "pointerDown", button: 0 };
   const up = { type: "pointerUp", button: 0 };
 
-  async function drag({ from, to }) {
-    await pointer(move(from), down, move(to, 100), up);
+  const clickActions = (point) => [move(point), down, up];
+  const click = (point) => pointer(...clickActions(point));
+  const grab = (point) => [move(point), down];
+  const drag = ({ from, to }) => pointer(...grab(from), move(to, 100), up);
+
+  async function snapshots(times) {
+    const frames = [];
+    for (const at of times) frames.push(await snapshot(at));
+    return frames;
   }
 
   async function compare(name, actual, expected, { tolerance, changed: maxChanged, mean: maxMean }) {
@@ -129,6 +137,18 @@ try {
     console.log(`PASS ${name}: ${summary}`);
   }
 
+  async function compareFrames(prefix, labels, frames, references, limits) {
+    assert.equal(frames.length, labels.length, `${prefix}: decoded frame count`);
+    assert.equal(references.length, labels.length, `${prefix}: reference frame count`);
+    for (const [i, label] of labels.entries()) await compare(`${prefix}-${label}`, frames[i], references[i], limits);
+  }
+
+  function assertFrameGrid(timestamps, fps, label) {
+    for (const [index, at] of timestamps.entries()) {
+      assert.ok(Math.abs(at - index / fps) <= 0.001, `${label} frame ${index} has unexpected timestamp ${at}`);
+    }
+  }
+
   if (suite !== "export") {
     await called("scene", false);
     for (const [label, at] of [["gap", 0.1], ["before-overlay", 0.3], ["layered-transform", 0.9], ["past-trim", 1.65]]) {
@@ -139,21 +159,20 @@ try {
 
     const { insertion, dragTo } = await called("volumeGraphScene");
     await press("\uE006"); // Return on the focused graph surface.
-
     assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [0.25, 1], [1, 1]]);
-    await pointer(move(insertion), down, up);
+    await click(insertion);
     assert.equal((await called("volumeGraphKeys")).length, 3, "A plain mouse click must not insert a key");
-    await send("input.performActions", { context, actions: [
+    await perform(
       keyboard([key("keyDown", "\uE009"), { type: "pause" }, { type: "pause" }, key("keyUp", "\uE009")]),
-      pointerActions([move(insertion), down, up]),
-    ] });
+      pointerActions(clickActions(insertion)),
+    );
     let keys = await called("volumeGraphKeys");
     assert.equal(keys.length, 4);
     assert.ok(Math.abs(keys[2][0] - 0.65) < 0.02 && Math.abs(keys[2][1] - 1.2) < 0.04);
     await drag({ from: insertion, to: dragTo });
     keys = await called("volumeGraphKeys");
     assert.ok(Math.abs(keys[2][0] - 0.8) < 0.02 && Math.abs(keys[2][1] - 0.8) < 0.04);
-    await pointer(move(await called("controlCenter", "Automation key 3")), down, up);
+    await click(await called("controlCenter", "Automation key 3"));
     await press("\uE017"); // Delete the focused key, not the clip.
     assert.deepEqual(await called("volumeGraphKeys"), [[0, 1], [0.25, 1], [1, 1]]);
     assert.deepEqual(await called("lockPendingVolumeKey"), [[0, 1], [0.25, 1], [1, 1]]);
@@ -181,7 +200,7 @@ try {
     const grip = await called("controlCenter", "Reorder V2");
     const slot = await called("controlCenter", "Reorder V1");
     const held = { x: grip.x, y: slot.y - 7 };
-    await pointer(move(grip), down, move(held, 100));
+    await pointer(...grab(grip), move(held, 100));
     assert.ok(Math.abs((await called("controlCenter", "Reorder V2")).y - held.y) <= 1, "Dragged grip follows the pointer across slots");
     await called("assertTrackOrder", "2,1,1,2");
     await pointer(up);
@@ -199,7 +218,7 @@ try {
     await called("removeFixtureTrack");
     await compare("preview-track-removal", await snapshot(0.9), reordered, { tolerance: 3, changed: 0.005, mean: 0.5 });
     const sweep = await called("prepareTrackSweep");
-    await pointer(move(sweep.from), down);
+    await pointer(...grab(sweep.from));
     for (const fraction of [0.2, 0.28, 0.44, 0.56, 0.72, 0.95, 0.6, 0.24, 0.8, 1]) {
       const y = Math.round(sweep.from.y + (sweep.to.y - sweep.from.y) * fraction);
       await pointer(move({ x: sweep.from.x, y }, 16));
@@ -233,26 +252,19 @@ try {
     assert.deepEqual(await called("previewAudioTracks"), ["high"]);
     await called("scene", false);
     const times = [0.1, 0.3, 0.9];
-    const references = [];
-    for (const at of times) references.push(await snapshot(at));
+    const references = await snapshots(times);
     const frames = await called("renderFrames", times, true, "worker");
-    for (const [i, label] of ["gap", "base", "layered-transform"].entries()) {
-      await compare(`export-${label}`, frames[i], references[i], { tolerance: 20, changed: 0.04, mean: 5 });
-    }
+    await compareFrames("export", ["gap", "base", "layered-transform"], frames, references, { tolerance: 20, changed: 0.04, mean: 5 });
     const [trimGap, trimmed] = await called("renderTrimmedVideo");
     await compare("export-video-trim-gap", trimGap, references[0], { tolerance: 20, changed: 0.04, mean: 5 });
     await compare("export-video-trim", trimmed, frames[2], { tolerance: 22, changed: 0.06, mean: 6 });
-    const shared = await called("renderSharedVideo");
-    for (const [i, label] of ["before", "first", "second", "repeat", "last", "after"].entries()) {
-      await compare(`export-shared-video-${label}`, shared.frames[i], shared.references[i], { tolerance: 22, changed: 0.04, mean: 6 });
-    }
-    const blended = await called("renderSharedVideo", "up");
-    for (const [i, label] of ["before", "first-blend", "aligned", "second-blend", "last", "after"].entries()) {
-      await compare(`export-interpolation-${label}`, blended.frames[i], blended.references[i], { tolerance: 22, changed: 0.04, mean: 6 });
-    }
-    const downsampled = await called("renderSharedVideo", "down");
-    for (const [i, label] of ["before", "blend", "aligned", "after"].entries()) {
-      await compare(`export-downsample-${label}`, downsampled.frames[i], downsampled.references[i], { tolerance: 22, changed: 0.04, mean: 6 });
+    for (const [mode, prefix, labels] of [
+      ["hold", "export-shared-video", ["before", "first", "second", "repeat", "last", "after"]],
+      ["up", "export-interpolation", ["before", "first-blend", "aligned", "second-blend", "last", "after"]],
+      ["down", "export-downsample", ["before", "blend", "aligned", "after"]],
+    ]) {
+      const { frames, references } = await called("renderSharedVideo", mode);
+      await compareFrames(prefix, labels, frames, references, { tolerance: 22, changed: 0.04, mean: 6 });
     }
     for (const [format, fps, mime] of [["webm", 60, "video/webm"], ["mkv", 12.5, "video/x-matroska"], ["mp4", 24, "video/mp4"]]) {
       const result = await called("renderFormat", format, fps);
@@ -263,7 +275,7 @@ try {
       assert.equal(result.filename, `timeline.${format}`);
       assert.equal(result.mime.split(";")[0], mime);
       assert.equal(result.timestamps.length, Math.ceil(result.duration * fps));
-      for (const [index, at] of result.timestamps.entries()) assert.ok(Math.abs(at - index / fps) <= 0.001, `${format} frame ${index} has timestamp ${at}`);
+      assertFrameGrid(result.timestamps, fps, format);
       console.log(`PASS export-${format}: ${fps} fps, ${result.audio ? "with" : "without"} audio`);
     }
     await called("scene", true);
@@ -273,8 +285,7 @@ try {
     for (const effect of ["distort", "blur-distort"]) {
       await called("scene", effect);
       const times = [0.9, 1.3];
-      const references = [];
-      for (const at of times) references.push(await snapshot(at));
+      const references = await snapshots(times);
       const exported = await called("renderFrames", times, false, "document");
       for (const [i, at] of times.entries()) {
         const raw = await called("compositedStill", at);
@@ -288,9 +299,7 @@ try {
     const { timestamps, duration, fps, renderMs, decoded, maxMarkerError } = await called("measureExportCadence");
     assert.equal(timestamps.length, 300, "Encoded frame count for 10 seconds at 30 fps");
     assert.equal(decoded, timestamps.length, "Decoded frame count");
-    for (const [index, at] of timestamps.entries()) {
-      assert.ok(Math.abs(at - index / fps) <= 0.001, `Frame ${index} has unexpected timestamp ${at}`);
-    }
+    assertFrameGrid(timestamps, fps, "Motion cadence");
     assert.ok(maxMarkerError <= 2, `Marker position deviated by up to ${maxMarkerError} pixels`);
     console.log(`PASS export-motion-cadence: ${timestamps.length} frames at ${fps} fps (${(renderMs / 1000).toFixed(2)} s render, ${duration} s timeline)`);
   }

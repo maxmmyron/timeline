@@ -1,7 +1,7 @@
 
 import { derived, writable, type Writable } from "svelte/store";
 import type { createMediaFromFile } from "$lib/loader";
-import { spring } from "svelte/motion";
+
 import { DEFAULT_EXPORT_SETTINGS } from "$lib/export-settings";
 import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS, type TimelineTrack } from "$lib/timeline-tracks";
 
@@ -64,10 +64,3 @@ export const pointerMode: Writable<"select" | "slice"> = writable("select");
 export const uploaded: Writable<Array<ReturnType<typeof createMediaFromFile>>> = writable([]);
 
 export const volumeMultiplier = writable(1);
-
-export const selectedNodeUUID: Writable<string|null> = writable(null);
-
-export const panelPos = spring<[number, number]>([0, 0], {
-  stiffness: 0.1,
-  damping: 0.3,
-});

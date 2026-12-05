@@ -3,7 +3,7 @@
   import { audioClips, exportSettings, paused, res, timelineTracks, videoClips, volumeMultiplier } from "$lib/stores";
   import { outputFrameCount, planExport } from "$lib/export-plan";
   import { EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportFormat } from "$lib/export-settings";
-  import type { ExportProgress } from "$lib/export-renderer";
+  import type { ExportProgress } from "$lib/export-protocol";
   import { renderExport } from "$lib/export-job";
   import { getTimelineEnd } from "$lib/clip-timing";
 

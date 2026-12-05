@@ -11,11 +11,11 @@ import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
 import { moveClipToTrack, toggleTrack } from "$lib/track-edits";
 import { createAutomation, createClip, lerpAutomation } from "$lib/utils";
 import { createEffect, type EffectKind } from "$lib/effects";
-import { EXPORT_FPS, planExport } from "$lib/export-plan";
+import { planExport } from "$lib/export-plan";
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from "$lib/export-settings";
 import { makeDocumentCanvas, makeVideoPainter } from "$lib/export-painter";
 import { sampleClipFrame } from "$lib/clip-frame";
-import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, EncodedPacketSink, Input, Output, VideoSampleSink, WebMOutputFormat, canEncodeAudio, canEncodeVideo } from "mediabunny";
+import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, EncodedPacketSink, Input, Output, VideoSampleSink, WebMOutputFormat, canEncodeAudio, canEncodeVideo, type InputVideoTrack } from "mediabunny";
 
 const width = 128;
 const height = 96;
@@ -24,8 +24,8 @@ const controls = document.querySelector<HTMLElement>("#controls")!;
 const red = "#d04030";
 const blue = "#3060d0";
 const green = "#20d060";
-let instances: { $destroy(): void }[] = [];
-let urls: string[] = [];
+const instances: { $destroy(): void }[] = [];
+const urls: string[] = [];
 let effectScene = false;
 let previousExport: Blob | undefined;
 
@@ -64,24 +64,30 @@ function constantEffect(kind: EffectKind, amount: number, enabled = true) {
   return { ...createEffect(kind), enabled, points: [{ x: 0, y: amount }, { x: 1, y: amount }] };
 }
 
-async function scene(effects: boolean | "distort" | "blur-distort") {
-  for (const component of instances) component.$destroy();
-  for (const src of urls) URL.revokeObjectURL(src);
-  instances = [];
-  urls = [];
-  effectScene = effects === true;
+function resetScene() {
+  for (const component of instances.splice(0).reverse()) component.$destroy();
+  for (const src of urls.splice(0)) URL.revokeObjectURL(src);
+  effectScene = false;
   previousExport = undefined;
   paused.set(true);
   time.set(0.9);
   res.set([width, height]);
   exportSettings.set({ ...DEFAULT_EXPORT_SETTINGS });
   volumeMultiplier.set(1);
+  pointerMode.set("select");
+  recordTransformDrags.set(true);
+  scale.set(1);
+  scroll.set(0);
   audioClips.set([]);
   videoClips.set([]);
   selected.set(null);
   timelineTracks.set([...DEFAULT_TRACKS]);
   trackTargets.set({ ...DEFAULT_TRACK_TARGETS });
+}
 
+async function scene(effects: boolean | "distort" | "blur-distort") {
+  resetScene();
+  effectScene = effects === true;
   const back = await still(red, width, height, 0.2, 1.2);
   const patterned = typeof effects === "string";
   const front = patterned ? await still(green, 64, 48, 0.4, 1.2, (ctx) => {
@@ -119,9 +125,6 @@ async function scene(effects: boolean | "distort" | "blur-distort") {
 
 async function trackScene() {
   await scene(false);
-  pointerMode.set("select");
-  scale.set(1);
-  scroll.set(0);
   const area = document.createElement("div");
   area.style.cssText = "display:flex;height:260px";
   controls.before(area);
@@ -195,9 +198,7 @@ async function trackOutputScene() {
   await trackScene();
   const [front] = get(videoClips);
   moveClipToTrack(front, get(trackTargets).video);
-  const low = tone("low", 440, -1);
-  low.trackId = DEFAULT_TRACK_TARGETS.audio;
-  audioClips.set([low, tone("high", 660, 1)]);
+  installStereoTones();
   await tick();
   const rect = document.querySelector<HTMLElement>(`[data-timeline-clip][title="${blue}"]`)!.getBoundingClientRect();
   const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
@@ -215,26 +216,20 @@ function previewAudioTracks() {
 }
 
 async function renderTrackStates(expectAudio: boolean) {
-  const before = instances.length;
-  let blob: Blob;
-  try { blob = await exportVideo(false, "worker"); }
-  finally { for (const panel of instances.splice(before)) panel.$destroy(); }
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
-  try {
-    const video = await input.getPrimaryVideoTrack();
-    if (!video) throw new Error("Missing video stream");
+  const { blob } = await exportVideo(false, "worker");
+  await inspectVideo(blob, async (input, video) => {
     const audio = await input.getPrimaryAudioTrack();
     if (!!audio !== expectAudio) throw new Error("Unexpected audio track presence in export");
-    let frames = 0;
-    for await (const _packet of new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })) frames++;
+    const frames = (await packetTimestamps(video)).length;
     if (frames !== 48) throw new Error(`Track toggles changed timeline duration: ${frames} frames instead of 48`);
-  } finally { input.dispose(); }
+  });
   if (expectAudio) {
-    const decoded = await new OfflineAudioContext(2, 48_000, 48_000).decodeAudioData(await blob.arrayBuffer());
-    const peak = (channel: number) => decoded.getChannelData(channel).subarray(24_000, 48_000).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-    if (peak(0) < 0.07 || peak(1) > 0.02) throw new Error("The muted audio track leaked or the unmuted track was lost");
+    const decoded = await decodeStereo(blob);
+    if (audioPeak(decoded, 0, 0.5, 1) < 0.07 || audioPeak(decoded, 1, 0.5, 1) > 0.02) {
+      throw new Error("The muted audio track leaked or the unmuted track was lost");
+    }
   }
-  return (await decodeFrames(blob, [0.9], false))[0];
+  return (await decodeFrames(blob, [0.9]))[0];
 }
 
 async function prepareTrackSweep() {
@@ -256,7 +251,7 @@ async function checkTrackScrolling() {
 }
 
 async function volumeGraphScene() {
-  await scene(false);
+  resetScene();
   const clip = createClip<"audio">({ type: "audio", title: "Tone", uuid: "graph", duration: 4, audioSrc: "blob:tone" }, { offset: 2 });
   audioClips.set([clip]);
   time.set(3);
@@ -314,10 +309,9 @@ function trimTimings() {
 }
 
 async function transformDragScene() {
-  await scene(false);
+  resetScene();
   const clip = await still(blue, 32, 24, 0, 3);
   videoClips.set([clip]);
-  recordTransformDrags.set(true);
   selected.set([clip.uuid, "image"]);
   const previewArea = document.createElement("div");
   previewArea.style.cssText = "width:400px;height:216px";
@@ -388,6 +382,19 @@ function tone(id: string, hz: number, pan: number) {
   return clip;
 }
 
+function installStereoTones() {
+  const low = tone("low", 440, -1);
+  const high = tone("high", 660, 1);
+  low.trackId = get(timelineTracks).find((track) => track.kind === "audio" && track.id !== high.trackId)?.id ?? high.trackId;
+  audioClips.set([low, high]);
+}
+
+async function withExportPanel<T>(run: () => Promise<T>) {
+  const panel = new ExportPanel({ target: controls });
+  try { return await run(); }
+  finally { panel.$destroy(); }
+}
+
 function find<T extends Element>(query: () => T | null, description: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const inspect = () => {
@@ -425,10 +432,11 @@ async function exportVideo(mixAudio: boolean, backend?: Backend, settings?: Part
     }
   };
   try {
-    const blob = await downloadVideo(mixAudio, settings);
+    if (mixAudio) installStereoTones();
+    const download = await withExportPanel(() => downloadVideo(settings));
     if (backend === "worker" && (started !== 1 || previews === 0)) throw new Error(`Expected worker rendering with previews, got ${started} worker starts and ${previews} previews`);
     if (backend === "document" && started !== 0) throw new Error("Expected rendering on the document thread");
-    return blob;
+    return download;
   } finally {
     window.Worker = NativeWorker;
   }
@@ -475,14 +483,7 @@ async function checkOutputControls() {
   }
 }
 
-async function downloadVideo(mixAudio: boolean, settings: Partial<ExportSettings> = {}) {
-  if (mixAudio) {
-    const low = tone("low", 440, -1);
-    const high = tone("high", 660, 1);
-    low.trackId = get(timelineTracks).find((track) => track.kind === "audio" && track.id !== high.trackId)?.id ?? high.trackId;
-    audioClips.set([low, high]);
-  }
-  instances.push(new ExportPanel({ target: controls }));
+async function downloadVideo(settings: Partial<ExportSettings> = {}) {
   if (settings.format !== undefined) {
     const format = controls.querySelector<HTMLSelectElement>('select[name="format"]')!;
     format.value = settings.format;
@@ -500,7 +501,7 @@ async function downloadVideo(mixAudio: boolean, settings: Partial<ExportSettings
   const download = await find(() => controls.querySelector<HTMLAnchorElement>("a[download]"), "the download link");
   const speed = controls.querySelector('[aria-label="Export speed"]')?.textContent?.trim();
   if (!speed || !/^\d+\.\d{2}×$/.test(speed) || Number.parseFloat(speed) <= 0) throw new Error(`No export speed readout: ${speed}`);
-  return (await fetch(download.href)).blob();
+  return { blob: await (await fetch(download.href)).blob(), filename: download.download };
 }
 
 function mediaEvent(media: HTMLMediaElement, name: string) {
@@ -515,9 +516,10 @@ function mediaEvent(media: HTMLMediaElement, name: string) {
 }
 
 async function renderFrames(times: number[], mixAudio: boolean, backend?: Backend) {
-  const blob = await exportVideo(mixAudio, backend);
+  const { blob } = await exportVideo(mixAudio, backend);
   previousExport = blob;
-  return decodeFrames(blob, times, mixAudio);
+  if (mixAudio) await checkMixedAudio(blob);
+  return decodeFrames(blob, times);
 }
 
 async function compositedStill(at: number) {
@@ -536,18 +538,18 @@ async function compositedStill(at: number) {
 }
 
 async function renderTrimmedVideo() {
-  if (!previousExport) throw new Error("Render the source fixture before trimming it");
-  for (const instance of instances) instance.$destroy();
-  instances = [];
-  const src = url(previousExport);
+  const source = previousExport;
+  if (!source) throw new Error("Render the source fixture before trimming it");
+  resetScene();
+  const src = url(source);
   const clip = createClip<"video">({ type: "video", title: "Encoded trim fixture", uuid: "encoded", videoSrc: src, audioSrc: src, dimensions: [width, height], duration: 1.6 }, { offset: 0.2, start: 0.65, end: 0.1 });
-  audioClips.set([]);
   videoClips.set([clip]);
-  return decodeFrames(await exportVideo(false), [0.1, 0.45], false);
+  const { blob } = await exportVideo(false);
+  return decodeFrames(blob, [0.1, 0.45]);
 }
 
 async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
-  await scene(false);
+  resetScene();
   const source = canvas(24, 24);
   const target = new BufferTarget();
   const output = new Output({ target, format: new WebMOutputFormat() });
@@ -574,12 +576,13 @@ async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
   });
   videoClips.set([back, base, ...videos]);
   const { fps, indices, expectedColors } = {
-    hold: { fps: EXPORT_FPS, indices: [2, 4, 5, 7, 8, 10], expectedColors: [null, green, blue, blue, "white", null] },
+    hold: { fps: 30, indices: [2, 4, 5, 7, 8, 10], expectedColors: [null, green, blue, blue, "white", null] },
     up: { fps: 20, indices: [1, 2, 3, 4, 5, 6], expectedColors: [null, "#289898", blue, "#98b0e8", "white", null] },
     down: { fps: 8, indices: [0, 1, 2, 3], expectedColors: [null, "#2c7cb4", "white", null] },
   }[mode];
   const times = indices.map((index) => index / fps);
-  const frames = await decodeFrames(await exportVideo(false, "worker", { format: "webm", fps, interpolate: mode !== "hold" }), times.map((at) => at + 0.005), false);
+  const { blob } = await exportVideo(false, "worker", { format: "webm", fps, interpolate: mode !== "hold" });
+  const frames = await decodeFrames(blob, times.map((at) => at + 0.005));
   const references = expectedColors.map((color, index) => {
     const ctx = pixels(times[index] < 0.2 ? red : "#7030a0");
     if (color) {
@@ -592,7 +595,7 @@ async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
 }
 
 async function renderFormat(format: "mp4" | "webm" | "mkv", fps: number) {
-  await scene(false);
+  resetScene();
   const duration = 1.25;
   videoClips.set([await still(green, width, height, 0, duration)]);
   const mp4Video = format !== "mp4" || await canEncodeVideo("avc", { width, height, frameRate: fps, bitrate: 1_000_000, latencyMode: "quality" });
@@ -607,107 +610,127 @@ async function renderFormat(format: "mp4" | "webm" | "mkv", fps: number) {
     throw new Error("Export unexpectedly succeeded without an MP4 encoder");
   }
   const withAudio = format === "mkv" || mp4Audio;
-  const blob = await exportVideo(withAudio, "worker", { format, fps });
-  const filename = controls.querySelector<HTMLAnchorElement>("a[download]")!.download;
+  const { blob, filename } = await exportVideo(withAudio, "worker", { format, fps });
+  return inspectVideo(blob, async (input, track) => {
+    const audio = !!await input.getPrimaryAudioTrack();
+    if (withAudio !== audio) throw new Error(`Unexpected audio track presence in ${format} export`);
+    return { mime: blob.type, filename, duration, timestamps: await packetTimestamps(track), audio };
+  });
+}
+
+async function inspectVideo<T>(blob: Blob, inspect: (input: Input, track: InputVideoTrack) => Promise<T>) {
   const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
-  const timestamps: number[] = [];
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) throw new Error("No video track in export");
-    for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) timestamps.push(packet.timestamp);
-    const audio = await input.getPrimaryAudioTrack();
-    if (withAudio && !audio) throw new Error(`${format} audio was not muxed`);
+    return await inspect(input, track);
   } finally { input.dispose(); }
-  return { mime: blob.type, filename, duration, timestamps: timestamps.sort((a, b) => a - b), audio: withAudio };
 }
 
-async function decodeFrames(blob: Blob, times: number[], mixAudio: boolean) {
+async function packetTimestamps(track: InputVideoTrack) {
+  const timestamps: number[] = [];
+  for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) timestamps.push(packet.timestamp);
+  return timestamps.sort((a, b) => a - b);
+}
+
+async function decodeFrames(blob: Blob, times: number[]) {
   const video = document.createElement("video");
-  const loaded = mediaEvent(video, "loadeddata");
-  video.src = url(blob);
-  await loaded;
-  if (video.videoWidth !== width || video.videoHeight !== height) throw new Error(`Wrong encoded size: ${video.videoWidth} × ${video.videoHeight}`);
-  const frames = [];
-  for (const at of times) {
-    const seeked = mediaEvent(video, "seeked");
-    video.currentTime = at;
-    await seeked;
+  const src = URL.createObjectURL(blob);
+  try {
+    const loaded = mediaEvent(video, "loadeddata");
+    video.src = src;
+    await loaded;
+    if (video.videoWidth !== width || video.videoHeight !== height) throw new Error(`Wrong encoded size: ${video.videoWidth} × ${video.videoHeight}`);
     const ctx = canvas();
-    ctx.drawImage(video, 0, 0);
-    frames.push(png(ctx));
-  }
-  if (mixAudio) {
-    const audio = await new OfflineAudioContext(2, 48_000, 48_000).decodeAudioData(await blob.arrayBuffer());
-    if (audio.numberOfChannels !== 2) throw new Error("Expected stereo audio in exported file");
-    for (let channel = 0; channel < 2; channel++) {
-      const data = audio.getChannelData(channel);
-      const active = data.subarray(0.45 * audio.sampleRate, 0.95 * audio.sampleRate);
-      const prefix = data.subarray(0, 0.2 * audio.sampleRate);
-      const suffix = data.subarray(1.2 * audio.sampleRate);
-      if (!active.some((value) => Math.abs(value) > 0.07)) throw new Error(`No mixed audio in channel ${channel + 1}`);
-      if ([prefix, suffix].some((part) => part.some((value) => Math.abs(value) > 0.02))) throw new Error("Audio leaked outside the trimmed timeline interval");
-      const amplitude = (hz: number) => {
-        let real = 0, imaginary = 0;
-        active.forEach((value, i) => {
-          const phase = 2 * Math.PI * hz * i / audio.sampleRate;
-          real += value * Math.cos(phase);
-          imaginary += value * Math.sin(phase);
-        });
-        return 2 * Math.hypot(real, imaginary) / active.length;
-      };
-      const level = amplitude(channel === 0 ? 440 : 660);
-      const expected = channel === 0 ? 0.18 : 0.36;
-      if (Math.abs(level - expected) > 0.04 || amplitude(channel === 0 ? 660 : 440) > 0.035) throw new Error(`Unexpected gain or pan in channel ${channel + 1}: ${level}`);
-      const peak = (from: number, to: number) => data.subarray(from * audio.sampleRate, to * audio.sampleRate).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-      if (peak(0.31, 0.34) >= peak(0.55, 0.6) * 0.5) throw new Error(`Missing audio fade in channel ${channel + 1}`);
+    const frames = [];
+    for (const at of times) {
+      const seeked = mediaEvent(video, "seeked");
+      video.currentTime = at;
+      await seeked;
+      ctx.drawImage(video, 0, 0);
+      frames.push(png(ctx));
     }
+    return frames;
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(src);
   }
-  return frames;
+}
+
+async function decodeStereo(blob: Blob) {
+  const audio = await new OfflineAudioContext(2, 48_000, 48_000).decodeAudioData(await blob.arrayBuffer());
+  if (audio.numberOfChannels !== 2) throw new Error("Expected stereo audio in exported file");
+  return audio;
+}
+
+function audioPeak(audio: AudioBuffer, channel: number, from: number, to = audio.duration) {
+  return audio.getChannelData(channel).subarray(from * audio.sampleRate, to * audio.sampleRate)
+    .reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+}
+
+async function checkMixedAudio(blob: Blob) {
+  const audio = await decodeStereo(blob);
+  for (let channel = 0; channel < 2; channel++) {
+    const active = audio.getChannelData(channel).subarray(0.45 * audio.sampleRate, 0.95 * audio.sampleRate);
+    if (!active.some((value) => Math.abs(value) > 0.07)) throw new Error(`No mixed audio in channel ${channel + 1}`);
+    if (audioPeak(audio, channel, 0, 0.2) > 0.02 || audioPeak(audio, channel, 1.2) > 0.02) throw new Error("Audio leaked outside the trimmed timeline interval");
+    const amplitude = (hz: number) => {
+      let real = 0, imaginary = 0;
+      active.forEach((value, i) => {
+        const phase = 2 * Math.PI * hz * i / audio.sampleRate;
+        real += value * Math.cos(phase);
+        imaginary += value * Math.sin(phase);
+      });
+      return 2 * Math.hypot(real, imaginary) / active.length;
+    };
+    const level = amplitude(channel === 0 ? 440 : 660);
+    const expected = channel === 0 ? 0.18 : 0.36;
+    if (Math.abs(level - expected) > 0.04 || amplitude(channel === 0 ? 660 : 440) > 0.035) throw new Error(`Unexpected gain or pan in channel ${channel + 1}: ${level}`);
+    if (audioPeak(audio, channel, 0.31, 0.34) >= audioPeak(audio, channel, 0.55, 0.6) * 0.5) throw new Error(`Missing audio fade in channel ${channel + 1}`);
+  }
 }
 
 async function measureExportCadence() {
-  await scene(false);
+  resetScene();
   const duration = 10;
+  const fps = 30;
   const clip = await still(green, 12, 12, 0, duration);
   clip.matrix[4].curves = [[0, -54], [1, 54]];
   videoClips.set([clip]);
   const start = performance.now();
-  const blob = await exportVideo(false, "worker");
+  const { blob } = await exportVideo(false, "worker");
   const renderMs = performance.now() - start;
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
-  const timestamps: number[] = [];
-  const ctx = canvas();
-  let decoded = 0;
-  let maxMarkerError = 0;
-  try {
-    const track = await input.getPrimaryVideoTrack();
-    if (!track) throw new Error("The export does not contain a video track");
-    for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) timestamps.push(packet.timestamp);
+  return inspectVideo(blob, async (_input, track) => {
+    const timestamps = await packetTimestamps(track);
+    const ctx = canvas();
+    let decoded = 0;
+    let maxMarkerError = 0;
     for await (const frame of new VideoSampleSink(track).samples()) {
       try {
         frame.draw(ctx, 0, 0);
         const row = ctx.getImageData(0, height / 2, width, 1).data;
         const x = row.findIndex((value, index) => index % 4 === 1 && value > 96) / 4 - 0.25;
         if (x < 0) throw new Error("Moving marker was missing from an encoded frame");
-        maxMarkerError = Math.max(maxMarkerError, Math.abs(x - (4 + 108 * (decoded / EXPORT_FPS) / duration)));
+        maxMarkerError = Math.max(maxMarkerError, Math.abs(x - (4 + 108 * (decoded / fps) / duration)));
         decoded++;
       } finally { frame.close(); }
     }
-  } finally { input.dispose(); }
-  timestamps.sort((a, b) => a - b);
-  return { timestamps, duration, fps: EXPORT_FPS, renderMs, decoded, maxMarkerError };
+    return { timestamps, duration, fps, renderMs, decoded, maxMarkerError };
+  });
 }
 
-async function cancelExport() {
-  instances.push(new ExportPanel({ target: controls }));
-  button("Export video").click();
-  await find(() => controls.querySelector("progress[value]"), "render progress");
-  button("Cancel").click();
-  await find(() => {
-    const status = controls.querySelector('[role="status"]');
-    return status?.textContent?.includes("canceled") ? status : null;
-  }, "cancellation");
-  if (controls.querySelector("a[download]")) throw new Error("Canceled export still published a download");
+function cancelExport() {
+  return withExportPanel(async () => {
+    button("Export video").click();
+    await find(() => controls.querySelector("progress[value]"), "render progress");
+    button("Cancel").click();
+    await find(() => {
+      const status = controls.querySelector('[role="status"]');
+      return status?.textContent?.includes("canceled") ? status : null;
+    }, "cancellation");
+    if (controls.querySelector("a[download]")) throw new Error("Canceled export still published a download");
+  });
 }
 
 async function compare(actual: string, reference: string, tolerance: number) {

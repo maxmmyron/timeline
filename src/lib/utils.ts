@@ -7,45 +7,7 @@ import { v4 as uuidv4 } from "uuid";
 import { audioClips, loopPlayback, paused, scale, scaleFactor, scroll, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "./stores";
 import { nextClipZ, trackKind } from "./timeline-tracks";
 import { advancePlaybackTime } from "./playback";
-import { getClipEndPos, getClipSourceTime, getTimelineEnd } from "./clip-timing";
-
-/**
- * Gets the current clips at the given time. This returns a comma-
- * separated list of UUIDs, because svelte's reactivity system doesn't work
- * the same way with arrays as it does with primitive strings.
- *
- *
- * @param clips The clips to search through. This is parametrized so that we can
- * use reactivity whenever the passed store changes.
- * @param time The current scrubber time. This is parametrized so that we can
- * use reactivity whenever the $time store changes.
- * @returns The UUIDs of the current clips, or null if there are no current
- * clips.
- */
-export const getCurrentClips = (clips: App.Clip[], time:number): string | null => {
-  let valid: App.Clip[] = [];
-  for (const clip of clips) {
-    if (getClipSourceTime(clip, time) !== null)
-      valid.push(clip);
-  }
-  if (valid.length === 0) return null;
-  return valid.map(clip => clip.uuid).join(",");
-};
-
-/**
- * Gets the last clip in the timeline.
- * @param clips
- * @returns
- */
-export const getLastTimelineClip = (): App.Clip | null => {
-  const clips = get(videoClips);
-  if (clips.length === 0) return null;
-  return clips.reduce((prev, curr) => {
-    if (getClipEndPos(curr) > getClipEndPos(prev)) return curr;
-    return prev;
-  });
-};
-
+import { getTimelineEnd } from "./clip-timing";
 
 let lastTimestamp = 0;
 

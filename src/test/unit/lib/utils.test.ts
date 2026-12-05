@@ -1,6 +1,6 @@
-import { scale, scroll, time, timelineWidth, videoClips } from "$lib/stores";
-import { createAutomation, createClip, fitTimelineToProject, getClipTrimEdge, getCurrentClips, getLastTimelineClip, getRulerInterval, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
-import { getClipDuration, getClipEndPos, getTimelineEnd } from "$lib/clip-timing";
+import { scale, scroll, time, timelineWidth } from "$lib/stores";
+import { createAutomation, createClip, fitTimelineToProject, getClipTrimEdge, getRulerInterval, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
+import { getClipDuration, getClipEndPos, getClipSourceTime, getTimelineEnd } from "$lib/clip-timing";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -43,9 +43,9 @@ describe("timeline navigation", () => {
 
   it("includes the first frame and uses trimmed audio to find the project end", () => {
     const clip = createClip({ type: "audio", duration: 10, title: "Audio", audioSrc: "", uuid: "" }, { offset: 0, start: 1, end: 2 });
-    expect(getCurrentClips([clip], 0)).toBe(clip.uuid);
+    expect(getClipSourceTime(clip, 0)).toBe(1);
     expect(getTimelineEnd([clip])).toBe(7);
-    expect(getCurrentClips([clip], 7)).toBeNull();
+    expect(getClipSourceTime(clip, 7)).toBeNull();
   });
 
   it("uses readable ruler intervals at different zoom levels", () => {
@@ -78,30 +78,13 @@ describe("timeline navigation", () => {
   });
 });
 
-describe("getCurrentClips", () => {
-  it("should return null if no clips are found", () => {
-    const clips = [videoClip()];
-    expect(getCurrentClips(clips, 11)).toBeNull();
+describe("getTimelineEnd", () => {
+  it("returns zero for an empty timeline", () => {
+    expect(getTimelineEnd([])).toBe(0);
   });
 
-  it("should return a string of clip UUIDs", () => {
-    const clips = [videoClip()];
-    expect(getCurrentClips(clips, 5)).toBe(clips[0].uuid);
-  });
-});
-
-describe("getLastTimelineClip", () => {
-  afterEach(() => videoClips.set([]));
-
-  it("should return null if no clips are found", () => {
-    videoClips.set([]);
-    expect(getLastTimelineClip()).toBeNull();
-  });
-
-  it("should return the last clip in the timeline", () => {
-    videoClips.set([videoClip(), videoClip({ offset: 5 })]);
-
-    expect(getLastTimelineClip()).toBe(get(videoClips)[1]);
+  it("uses the greatest trimmed end regardless of clip order", () => {
+    expect(getTimelineEnd([videoClip({ offset: 5 }), videoClip()])).toBe(15);
   });
 });
 

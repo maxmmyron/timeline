@@ -10,14 +10,11 @@ import { outputFrameCount, type ExportClip, type ExportPlan } from "$lib/export-
 import { EXPORT_FORMATS } from "$lib/export-settings";
 import { makeVideoSampler, type ExportVideoFrame } from "$lib/export-video";
 import { makeVideoPainter, paintContext, type CanvasFactory, type PaintContext, type VisualSample } from "$lib/export-painter";
-
-
-export type ExportProgress = { text: string; progress: number | null };
-export type ExportResult = { blob: Blob; filename: string };
+import type { ExportReporter, ExportResult } from "$lib/export-protocol";
 type RendererOptions = {
   makeCanvas: CanvasFactory;
   signal: AbortSignal;
-  report: (status: ExportProgress) => void;
+  report: ExportReporter;
   monitor?: (canvas: ReturnType<CanvasFactory>) => void;
   yieldToUI?: boolean;
 };

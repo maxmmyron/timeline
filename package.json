@@ -15,8 +15,6 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json --watch"
   },
   "devDependencies": {
-    "@ffmpeg/ffmpeg": "*",
-    "@ffmpeg/util": "*",
     "@sveltejs/adapter-auto": "^3.1.1",
     "@sveltejs/kit": "^2.5.0",
     "@sveltejs/vite-plugin-svelte": "^3.0.2",
@@ -37,7 +35,6 @@
   },
   "type": "module",
   "dependencies": {
-    "mediabunny": "1.66.5",
-    "video-to-audio": "^1.0.1"
+    "mediabunny": "1.66.5"
   }
 }
