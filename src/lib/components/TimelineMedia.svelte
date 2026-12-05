@@ -4,6 +4,7 @@
   import { createPlaybackSync } from "$lib/playback";
   import { createAudioEffects, videoFilter } from "$lib/effects";
   import { sampleClipFrame } from "$lib/clip-frame";
+  import { getMediaSource } from "$lib/loader";
   import { afterUpdate, onMount } from "svelte";
 
   export let clip: App.Clip;
@@ -16,8 +17,7 @@
   let audioEffects: ReturnType<typeof createAudioEffects> | undefined;
 
   const sync = createPlaybackSync();
-  $: output = clip.outputNode.outputs;
-  $: src = typeof $output.src === "string" && $output.src ? $output.src : undefined;
+  $: src = getMediaSource(clip.media);
   $: sample = sampleClipFrame(clip, $time, $volumeMultiplier);
   $: sourceTime = sample?.sourceTime ?? null;
   $: visible = !!src && sourceTime !== null;

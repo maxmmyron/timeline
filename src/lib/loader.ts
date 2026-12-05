@@ -43,6 +43,11 @@ export const resolveMedia = async (file: Blob, uuid: string, title = (file as Fi
   }
 };
 
+export function getMediaSource(media: App.Media) {
+  const src = media.type === "audio" ? media.audioSrc : media.videoSrc;
+  return typeof src === "string" && src ? src : undefined;
+}
+
 export const releaseMedia = (media: App.Media) => {
   const sources = new Set<string>();
   if ("audioSrc" in media) sources.add(media.audioSrc);

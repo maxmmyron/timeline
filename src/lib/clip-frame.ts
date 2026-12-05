@@ -3,9 +3,7 @@ import { clipProgress, getClipSourceTime } from "$lib/clip-timing";
 import { sampleRotation } from "$lib/transform-automation";
 import { lerpAutomation } from "$lib/utils";
 
-export type RenderClip<T extends App.Clip = App.Clip> = T extends App.Clip ? Omit<T, "filterGraph" | "outputNode"> : never;
-
-export function sampleClipFrame(clip: RenderClip, at: number, volume: number) {
+export function sampleClipFrame(clip: App.Clip, at: number, volume: number) {
   const sourceTime = getClipSourceTime(clip, at);
   if (sourceTime === null) return null;
   const effects = sampleEffects(clip.effects ?? [], clipProgress(clip, at));

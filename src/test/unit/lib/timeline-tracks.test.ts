@@ -82,7 +82,7 @@ describe("timeline tracks", () => {
     const top = addTrack("video");
     const hidden = { ...image(), offset: 5 };
     const sound = audio();
-    hidden.outputNode.outputs.set({ src: "" });
+    hidden.media.videoSrc = "";
     toggleTrack(visible.trackId, "locked");
     toggleTrack(top.id, "enabled");
     toggleTrack(sound.trackId, "enabled");

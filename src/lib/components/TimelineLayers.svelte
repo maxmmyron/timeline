@@ -7,5 +7,5 @@
 </script>
 
 {#each layers as clip, layer (clip.uuid)}
-  {#if clip.outputNode}<TimelineMedia {clip} {layer} locked={isTrackLocked($timelineTracks, clip.trackId)} />{/if}
+  <TimelineMedia {clip} {layer} locked={isTrackLocked($timelineTracks, clip.trackId)} />
 {/each}

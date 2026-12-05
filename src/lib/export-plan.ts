@@ -1,12 +1,12 @@
-import type { RenderClip } from "$lib/clip-frame";
+import { getMediaSource } from "$lib/loader";
 import type { EffectKind } from "$lib/effects";
 import { DEFAULT_EXPORT_SETTINGS, EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportSettings } from "$lib/export-settings";
 import { clipsInRenderOrder, DEFAULT_TRACKS, type TimelineTrack } from "$lib/timeline-tracks";
 import { getClipDuration, getClipEndPos, getTimelineEnd } from "$lib/clip-timing";
-import { get, type Readable } from "svelte/store";
+
 
 export const EXPORT_FPS = DEFAULT_EXPORT_SETTINGS.fps;
-export type ExportClip = { clip: RenderClip; src: string };
+export type ExportClip = { clip: App.Clip; src: string };
 export type ExportPlan = ExportSettings & {
   clips: ExportClip[];
   width: number;
@@ -32,12 +32,9 @@ export function planExport(clips: readonly App.Clip[], width: number | undefined
 
   const items: ExportClip[] = [];
   for (const clip of clipsInRenderOrder(nonempty, tracks)) {
-    const output = clip.outputNode?.outputs as Readable<{ src?: unknown }> | undefined;
-    const src = output && get(output).src;
-    if (typeof src !== "string" || !src) throw new Error(`“${clip.media.title}” has no output source. Reimport or reconnect the clip.`);
-    // Store subscriptions and node functions cannot be cloned; preview only needs their source string.
-    const { filterGraph: _graph, outputNode: _output, ...data } = clip;
-    items.push({ clip: structuredClone(data), src });
+    const src = getMediaSource(clip.media);
+    if (!src) throw new Error(`“${clip.media.title}” has no output source. Reimport the media.`);
+    items.push({ clip: structuredClone(clip), src });
   }
   return { ...settings, clips: items, width, height, duration, volume };
 }

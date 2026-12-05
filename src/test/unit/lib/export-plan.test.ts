@@ -24,12 +24,25 @@ describe("export planning", () => {
     expect(outputFrameCount(2.01)).toBe(61);
     expect(outputFrameCount(0.001)).toBe(1);
   });
-  it("rejects empty timelines, invalid output sizes and missing node sources", () => {
+  it("rejects empty timelines, invalid output sizes and missing media sources", () => {
     expect(() => planExport([], 1920, 1080, 1)).toThrow("Add a clip");
     expect(() => planExport([still()], 1921, 1080, 1)).toThrow("resolution");
     const image = still();
-    image.outputNode.outputs.set({ src: "" });
+    image.media.videoSrc = "";
     expect(() => planExport([image], 1920, 1080, 1)).toThrow("no output source");
+  });
+
+  it("uses the audio URL for companion audio and the video URL for picture", () => {
+    const media: App.VideoMedia = {
+      type: "video", uuid: "video", title: "Video", duration: 2, dimensions: [640, 480],
+      videoSrc: "blob:picture", audioSrc: "blob:sound",
+    };
+    const picture = createClip<"video">(media, { offset: 0 });
+    const sound = createClip<"audio">({ ...media, type: "audio" }, { offset: 0 });
+    const plan = planExport([picture, sound], 640, 480, 1);
+    expect(plan.clips.map(({ clip, src }) => [clip.type, src])).toEqual([
+      ["audio", "blob:sound"], ["video", "blob:picture"],
+    ]);
   });
 
   it("validates frame rate and snapshots explicit format and interpolation settings", () => {
@@ -78,7 +91,7 @@ describe("export planning", () => {
     expect(plan).toMatchObject({ width: 1280, height: 720, duration: 10, volume: 0.5 });
     expect(plan.clips.map(({ clip }) => clip.uuid)).toEqual([sound.uuid, low.uuid, high.uuid]);
     expect(plan.clips[1]).toMatchObject({ src: "blob:still", clip: { offset: 2 } });
-    expect(plan.clips[1].clip).not.toHaveProperty("outputNode");
+    expect(structuredClone(plan)).toEqual(plan);
     low.matrix[0].staticVal = 99;
     expect(sampleClipFrame(plan.clips[1].clip, 4, 1)).toMatchObject({ scaleX: 1 });
   });

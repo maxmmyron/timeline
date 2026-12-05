@@ -2,7 +2,7 @@ import { AudioSample, AudioSampleSink, type AudioSampleSource, type InputAudioTr
 import { bitDepth, quantizer, sampleEffects } from "$lib/effects";
 import { clipProgress, getClipEndPos, getClipSourceBounds } from "$lib/clip-timing";
 import { lerpAutomation } from "$lib/utils";
-import type { RenderClip } from "$lib/clip-frame";
+
 
 export const EXPORT_SAMPLE_RATE = 48_000;
 const AUTOMATION_BLOCK = 128;
@@ -49,7 +49,7 @@ function shaper(sample: number, curve: Float32Array) {
   return valueAt(curve, position);
 }
 
-export function makeAudioMixer(clip: RenderClip<App.AudioClip>, track: InputAudioTrack, origin: number, volume: number) {
+export function makeAudioMixer(clip: App.AudioClip, track: InputAudioTrack, origin: number, volume: number) {
   const { start: sourceStart, end: sourceEnd } = getClipSourceBounds(clip, origin);
   const first = sampleBoundary(clip.offset);
   const last = sampleBoundary(getClipEndPos(clip));
