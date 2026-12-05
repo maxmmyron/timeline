@@ -258,6 +258,17 @@ async function volumeGraphScene() {
   const inspector = new InspectorPanel({ target: controls, props: { clip } });
   const unsubscribe = audioClips.subscribe(([current]) => { if (current) inspector.$set({ clip: current }); });
   instances.push({ $destroy() { unsubscribe(); inspector.$destroy(); } });
+  const pan = controls.querySelector<HTMLInputElement>('input[type="range"][aria-label="Pan"]')!;
+  pan.value = "-0.25";
+  pan.dispatchEvent(new Event("input", { bubbles: true }));
+  await tick();
+  if (get(audioClips)[0].pan !== -0.25 || pan.closest("label")?.querySelector("output")?.textContent !== "-0.25") {
+    throw new Error("The Pan slider did not update the clip and its readout");
+  }
+  pan.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+  await tick();
+  if (get(audioClips)[0].pan !== 0 || pan.valueAsNumber !== 0) throw new Error("Middle-click did not reset Pan");
+
   controls.querySelector<HTMLButtonElement>('[aria-label="Edit automation"]')!.click();
   await tick();
   const graph = controls.querySelector<HTMLButtonElement>('[aria-label="Add or update automation key at playhead"]')!;

@@ -8,7 +8,7 @@
   import IconButton from "../IconButton.svelte";
   import ScalarSetting from "./Inspector/ScalarSetting.svelte";
   import AutomationGraph from "./Inspector/AutomationGraph.svelte";
-  import StaticRangeSetting from "./Inspector/StaticRangeSetting.svelte";
+
   import TransformAutomation from "./Inspector/TransformAutomation.svelte";
   import NodePanel from "./NodePanel.svelte";
   import { isTrackLocked, trackKind, trackLabel } from "$lib/timeline-tracks";
@@ -82,11 +82,11 @@
         <h3>Audio</h3>
         <div class="flex items-center gap-2">
           <h4 class="w-16 text-[var(--muted)]">Volume</h4>
-          <ScalarSetting supportsAutomation bind:scalar={volume.staticVal} props={{ min: 0, max: 1, step: 0.01 }} defaultVal={1} bind:automation={volume} bind:isAutomationVisible={volumeOpen} />
+          <ScalarSetting aria-label="Volume" bind:scalar={volume.staticVal} props={{ min: 0, max: 1, step: 0.01 }} defaultVal={1} bind:automation={volume} bind:isAutomationVisible={volumeOpen} />
         </div>
         <div class="flex items-center gap-2">
           <h4 class="w-16 text-[var(--muted)]">Pan</h4>
-          <StaticRangeSetting bind:scalar={pan} props={{ min: -1, max: 1, step: 0.01 }} />
+          <ScalarSetting mode="range" aria-label="Pan" bind:scalar={pan} props={{ min: -1, max: 1, step: 0.01 }} />
         </div>
       </section>
       {#if volumeOpen}
