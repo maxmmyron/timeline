@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { aCtx, paused, volumeMultiplier } from "$lib/stores";
+  import { aCtx, paused, volumeMultiplier } from "#lib/stores.ts";
   import { onMount } from "svelte";
 
   let lChannelLoudness = $state(0);

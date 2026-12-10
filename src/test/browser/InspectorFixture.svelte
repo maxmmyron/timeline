@@ -1,6 +1,6 @@
 <script lang="ts">
-  import InspectorPanel from "$lib/components/Panel/InspectorPanel.svelte";
-  import { audioClips, selected, videoClips } from "$lib/stores";
+  import InspectorPanel from "#lib/components/Panel/InspectorPanel.svelte";
+  import { audioClips, selected, videoClips } from "#lib/stores.ts";
 
   const clip = $derived.by(() => {
     if (!$selected) return;

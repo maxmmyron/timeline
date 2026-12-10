@@ -1,5 +1,5 @@
 <script lang="ts">
-  import IconButton from "$lib/components/IconButton.svelte";
+  import IconButton from "#lib/components/IconButton.svelte";
   import type { SvelteHTMLElements } from "svelte/elements";
   import { on } from "svelte/events";
 

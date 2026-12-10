@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { paused, selected, time, timelineTracks } from "$lib/stores";
-  import { lerpAutomation } from "$lib/utils";
+  import { paused, selected, time, timelineTracks } from "#lib/stores.ts";
+  import { lerpAutomation } from "#lib/utils.ts";
   import { onDestroy } from "svelte";
-  import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
-  import { getClipDuration, getClipSourceTime } from "$lib/clip-timing";
-  import { keyAutomationAt } from "$lib/transform-automation";
+  import { claimAutomationKey, releaseAutomationKey } from "#lib/editor-shortcuts.ts";
+  import { getClipDuration, getClipSourceTime } from "#lib/clip-timing.ts";
+  import { keyAutomationAt } from "#lib/transform-automation.ts";
   import IconButton from "../IconButton.svelte";
   import ScalarSetting from "./Inspector/ScalarSetting.svelte";
   import AutomationCurve from "./AutomationCurve.svelte";
-  import { unit, type EffectPoint } from "$lib/effects";
+  import { unit, type EffectPoint } from "#lib/effects.ts";
 
   import TransformAutomation from "./Inspector/TransformAutomation.svelte";
   import NodePanel from "./NodePanel.svelte";
-  import { isTrackLocked, trackKind, trackLabel } from "$lib/timeline-tracks";
-  import { moveClipToTrack } from "$lib/track-edits";
-  import { updateTimelineClip } from "$lib/timeline-edits";
+  import { isTrackLocked, trackKind, trackLabel } from "#lib/timeline-tracks.ts";
+  import { moveClipToTrack } from "#lib/track-edits.ts";
+  import { updateTimelineClip } from "#lib/timeline-edits.ts";
 
   type Volume = App.AudioClip["volume"];
   let { clip }: { clip: App.Clip } = $props();

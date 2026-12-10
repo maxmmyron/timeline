@@ -3,14 +3,14 @@ import {
   Input, MkvOutputFormat, Mp4OutputFormat, Output, WebMOutputFormat,
   canEncodeAudio, canEncodeVideo, type AudioCodec, type VideoCodec,
 } from "mediabunny";
-import { isStaticStill, sampleClipFrame } from "$lib/clip-frame";
-import { getClipSourceBounds } from "$lib/clip-timing";
-import { EXPORT_SAMPLE_RATE, makeAudioMixer, makeAudioRender } from "$lib/export-audio";
-import { outputFrameCount, type ExportClip, type ExportPlan } from "$lib/export-plan";
-import { EXPORT_FORMATS } from "$lib/export-settings";
-import { makeVideoSampler, type ExportVideoFrame } from "$lib/export-video";
-import { makeVideoPainter, paintContext, type CanvasFactory, type PaintContext, type VisualSample } from "$lib/export-painter";
-import type { ExportReporter, ExportResult } from "$lib/export-protocol";
+import { isStaticStill, sampleClipFrame } from "#lib/clip-frame.ts";
+import { getClipSourceBounds } from "#lib/clip-timing.ts";
+import { EXPORT_SAMPLE_RATE, makeAudioMixer, makeAudioRender } from "#lib/export-audio.ts";
+import { outputFrameCount, type ExportClip, type ExportPlan } from "#lib/export-plan.ts";
+import { EXPORT_FORMATS } from "#lib/export-settings.ts";
+import { makeVideoSampler, type ExportVideoFrame } from "#lib/export-video.ts";
+import { makeVideoPainter, paintContext, type CanvasFactory, type PaintContext, type VisualSample } from "#lib/export-painter.ts";
+import type { ExportReporter, ExportResult } from "#lib/export-protocol.ts";
 type RendererOptions = {
   makeCanvas: CanvasFactory;
   signal: AbortSignal;

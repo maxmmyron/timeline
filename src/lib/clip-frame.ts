@@ -1,7 +1,7 @@
-import { sampleEffects } from "$lib/effects";
-import { clipProgress, getClipSourceTime } from "$lib/clip-timing";
-import { sampleTransform } from "$lib/transform-automation";
-import { lerpAutomation } from "$lib/utils";
+import { sampleEffects } from "#lib/effects.ts";
+import { clipProgress, getClipSourceTime } from "#lib/clip-timing.ts";
+import { sampleTransform } from "#lib/transform-automation.ts";
+import { lerpAutomation } from "#lib/utils.ts";
 
 export function sampleClipFrame(clip: App.Clip, at: number, volume: number) {
   const sourceTime = getClipSourceTime(clip, at);

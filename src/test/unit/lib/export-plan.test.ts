@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isStaticStill, sampleClipFrame } from "$lib/clip-frame";
-import { getTimelineEnd } from "$lib/clip-timing";
-import { clipsInRenderOrder, DEFAULT_TRACKS } from "$lib/timeline-tracks";
-import { createEffect } from "$lib/effects";
-import { outputFrameCount, planExport } from "$lib/export-plan";
-import { createClip } from "$lib/utils";
+import { isStaticStill, sampleClipFrame } from "#lib/clip-frame.ts";
+import { getTimelineEnd } from "#lib/clip-timing.ts";
+import { clipsInRenderOrder, DEFAULT_TRACKS } from "#lib/timeline-tracks.ts";
+import { createEffect } from "#lib/effects.ts";
+import { outputFrameCount, planExport } from "#lib/export-plan.ts";
+import { createClip } from "#lib/utils.ts";
 
 function still() {
   return createClip<"image">({ type: "image", uuid: "image", title: "Still", videoSrc: "blob:still", dimensions: [640, 480], duration: 5 }, { offset: 2 });

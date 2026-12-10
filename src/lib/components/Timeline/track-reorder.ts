@@ -1,6 +1,6 @@
 import { tick } from "svelte";
 import { readonly, writable } from "svelte/store";
-import { trackMoveRange, type TimelineTrack } from "$lib/timeline-tracks";
+import { trackMoveRange, type TimelineTrack } from "#lib/timeline-tracks.ts";
 
 export type TrackDragOrigin = ReturnType<typeof trackMoveRange> & {
   from: number;

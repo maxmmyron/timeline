@@ -2,11 +2,11 @@
   import Clip from "./Clip.svelte";
   import Runtime from "../Runtime.svelte";
   import Icon from "../Icon.svelte";
-  import { audioClips, paused, scaleFactor, scroll, scrubbing, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "$lib/stores";
-  import { getRulerInterval } from "$lib/utils";
-  import { getTimelineEnd } from "$lib/clip-timing";
-  import { addTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack } from "$lib/track-edits";
-  import { trackKind, trackLabel, trackMoveRange, trackRemovalDestination, type TrackKind } from "$lib/timeline-tracks";
+  import { audioClips, paused, scaleFactor, scroll, scrubbing, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "#lib/stores.ts";
+  import { getRulerInterval } from "#lib/utils.ts";
+  import { getTimelineEnd } from "#lib/clip-timing.ts";
+  import { addTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack } from "#lib/track-edits.ts";
+  import { trackKind, trackLabel, trackMoveRange, trackRemovalDestination, type TrackKind } from "#lib/timeline-tracks.ts";
   import { onDestroy } from "svelte";
   import { on } from "svelte/events";
   import { createTrackReorderController, trackOffset } from "./track-reorder";

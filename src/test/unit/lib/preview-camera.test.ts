@@ -1,4 +1,4 @@
-import { clampPreviewPan, wheelPreview } from "$lib/preview-camera";
+import { clampPreviewPan, wheelPreview } from "#lib/preview-camera.ts";
 import { describe, expect, it } from "vitest";
 
 const camera = { x: 0, y: 0, zoom: 1 };

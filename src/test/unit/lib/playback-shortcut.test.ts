@@ -1,15 +1,15 @@
-import { handlePlaybackSpace } from "$lib/playback-shortcut";
+import { handlePlaybackSpace } from "#lib/playback-shortcut.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("global Space playback shortcut", () => {
   const togglePlayback = vi.fn();
   const capture = (event: KeyboardEvent) => handlePlaybackSpace(event, togglePlayback);
   let addButton: HTMLButtonElement;
-  let addClip: ReturnType<typeof vi.fn>;
+  const addClip = vi.fn<() => void>();
 
   beforeEach(() => {
     togglePlayback.mockClear();
-    addClip = vi.fn();
+    addClip.mockClear();
     addButton = document.createElement("button");
     addButton.textContent = "Add at playhead";
     addButton.addEventListener("click", addClip);

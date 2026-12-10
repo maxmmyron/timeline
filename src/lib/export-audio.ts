@@ -1,7 +1,7 @@
 import { AudioSample, AudioSampleSink, type AudioSampleSource, type InputAudioTrack } from "mediabunny";
-import { bitDepth, quantizer, sampleEffects } from "$lib/effects";
-import { clipProgress, getClipEndPos, getClipSourceBounds } from "$lib/clip-timing";
-import { lerpAutomation } from "$lib/utils";
+import { bitDepth, quantizer, sampleEffects } from "#lib/effects.ts";
+import { clipProgress, getClipEndPos, getClipSourceBounds } from "#lib/clip-timing.ts";
+import { lerpAutomation } from "#lib/utils.ts";
 
 
 export const EXPORT_SAMPLE_RATE = 48_000;

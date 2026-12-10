@@ -1,4 +1,4 @@
-import { createMediaFromFile, releaseMedia } from "$lib/loader";
+import { createMediaFromFile, releaseMedia } from "#lib/loader.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const file = (name: string, type = "") => new File(["sample data"], name, { type });

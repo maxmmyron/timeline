@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { openTransformAutomation, paused, recordTransformDrags, time } from "$lib/stores";
-  import { editTransform, type TransformChannel, type VisualClip } from "$lib/transform-automation";
-  import { lerpAutomation } from "$lib/utils";
-  import { getClipSourceTime } from "$lib/clip-timing";
-  import Icon from "$lib/components/Icon.svelte";
+  import { openTransformAutomation, paused, recordTransformDrags, time } from "#lib/stores.ts";
+  import { editTransform, type TransformChannel, type VisualClip } from "#lib/transform-automation.ts";
+  import { lerpAutomation } from "#lib/utils.ts";
+  import { getClipSourceTime } from "#lib/clip-timing.ts";
+  import Icon from "#lib/components/Icon.svelte";
   import AutomationCurve from "../AutomationCurve.svelte";
-  import type { EffectPoint } from "$lib/effects";
-  import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
-  import { updateTimelineClip } from "$lib/timeline-edits";
+  import type { EffectPoint } from "#lib/effects.ts";
+  import { claimAutomationKey, releaseAutomationKey } from "#lib/editor-shortcuts.ts";
+  import { updateTimelineClip } from "#lib/timeline-edits.ts";
 
   let { clip }: { clip: VisualClip } = $props();
   const id = untrack(() => clip.uuid);

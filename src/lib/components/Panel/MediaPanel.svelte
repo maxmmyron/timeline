@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { audioClips, videoClips, timelineTracks, trackTargets, uploaded } from "$lib/stores";
-  import { addMediaToTimeline, canAddMediaToTimeline, removeTimelineClipsUsingMedia } from "$lib/timeline-edits";
-  import { createMediaFromFile, releaseMedia } from "$lib/loader";
+  import { audioClips, videoClips, timelineTracks, trackTargets, uploaded } from "#lib/stores.ts";
+  import { addMediaToTimeline, canAddMediaToTimeline, removeTimelineClipsUsingMedia } from "#lib/timeline-edits.ts";
+  import { createMediaFromFile, releaseMedia } from "#lib/loader.ts";
   import { tick } from "svelte";
   import Icon from "../Icon.svelte";
-  import { canEditTrack, trackKind, trackLabel } from "$lib/timeline-tracks";
+  import { canEditTrack, trackKind, trackLabel } from "#lib/timeline-tracks.ts";
 
   let uploadInput = $state<HTMLInputElement>();
   let dragDepth = $state(0);

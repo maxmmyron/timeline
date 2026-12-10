@@ -1,6 +1,6 @@
-import { bitDepth, createAudioEffects, createEffect, effectKinds, quantizer, sampleCurve, sampleEffects, videoFilter } from "$lib/effects";
-import { clipProgress } from "$lib/clip-timing";
-import { createClip } from "$lib/utils";
+import { bitDepth, createAudioEffects, createEffect, effectKinds, quantizer, sampleCurve, sampleEffects, videoFilter } from "#lib/effects.ts";
+import { clipProgress } from "#lib/clip-timing.ts";
+import { createClip } from "#lib/utils.ts";
 import { describe, expect, it, vi } from "vitest";
 
 describe("clip effect automation", () => {

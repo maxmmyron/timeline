@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { get } from "svelte/store";
-  import { audioClips, exportSettings, paused, res, timelineTracks, videoClips, volumeMultiplier } from "$lib/stores";
-  import { outputFrameCount, planExport } from "$lib/export-plan";
-  import { EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportFormat } from "$lib/export-settings";
-  import type { ExportProgress } from "$lib/export-protocol";
-  import { renderExport } from "$lib/export-job";
-  import { getTimelineEnd } from "$lib/clip-timing";
+  import { audioClips, exportSettings, paused, res, timelineTracks, videoClips, volumeMultiplier } from "#lib/stores.ts";
+  import { outputFrameCount, planExport } from "#lib/export-plan.ts";
+  import { EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportFormat } from "#lib/export-settings.ts";
+  import type { ExportProgress } from "#lib/export-protocol.ts";
+  import { renderExport } from "#lib/export-job.ts";
+  import { getTimelineEnd } from "#lib/clip-timing.ts";
 
   const formats = Object.keys(EXPORT_FORMATS) as ExportFormat[];
   const [initialWidth, initialHeight] = get(res);

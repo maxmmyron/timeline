@@ -8,12 +8,12 @@
     audioClips,
     paused,
     pointerMode,
-  } from "$lib/stores";
-  import { CLIP_TRIM_HANDLE_WIDTH, getClipTrimEdge } from "$lib/utils";
-    import { getClipDuration, getClipEndPos } from "$lib/clip-timing";
-  import { splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
-  import { moveClipToTrack } from "$lib/track-edits";
-  import { nextClipZ } from "$lib/timeline-tracks";
+  } from "#lib/stores.ts";
+  import { CLIP_TRIM_HANDLE_WIDTH, getClipTrimEdge } from "#lib/utils.ts";
+    import { getClipDuration, getClipEndPos } from "#lib/clip-timing.ts";
+  import { splitTimelineClip, toggleClipSelection, updateTimelineClip } from "#lib/timeline-edits.ts";
+  import { moveClipToTrack } from "#lib/track-edits.ts";
+  import { nextClipZ } from "#lib/timeline-tracks.ts";
 
   type ResizeMode = "left" | "right";
 

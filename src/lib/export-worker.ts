@@ -1,6 +1,6 @@
-import { paintContext } from "$lib/export-painter";
-import { exportMonitorSize, type WorkerRequest, type WorkerResponse } from "$lib/export-protocol";
-import { renderOffline } from "$lib/export-renderer";
+import { paintContext } from "#lib/export-painter.ts";
+import { exportMonitorSize, type WorkerRequest, type WorkerResponse } from "#lib/export-protocol.ts";
+import { renderOffline } from "#lib/export-renderer.ts";
 
 const makeCanvas = (width: number, height: number) => new OffscreenCanvas(width, height);
 

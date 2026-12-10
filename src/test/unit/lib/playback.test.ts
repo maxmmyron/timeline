@@ -1,6 +1,6 @@
-import { advancePlaybackTime, createPlaybackSync } from "$lib/playback";
-import { clipProgress, getClipEndPos, getClipSourceBounds, getClipSourceTime } from "$lib/clip-timing";
-import { createClip } from "$lib/utils";
+import { advancePlaybackTime, createPlaybackSync } from "#lib/playback.ts";
+import { clipProgress, getClipEndPos, getClipSourceBounds, getClipSourceTime } from "#lib/clip-timing.ts";
+import { createClip } from "#lib/utils.ts";
 import { describe, expect, it, vi } from "vitest";
 
 function mockMedia(kind: "audio" | "video", initialTime = 0) {

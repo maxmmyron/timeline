@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { exportMonitorSize } from "$lib/export-protocol";
+import { exportMonitorSize } from "#lib/export-protocol.ts";
 
 it.each([
   [1920, 1080, 480, 270],

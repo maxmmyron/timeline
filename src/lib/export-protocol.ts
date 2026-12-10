@@ -1,4 +1,4 @@
-import type { ExportPlan } from "$lib/export-plan";
+import type { ExportPlan } from "#lib/export-plan.ts";
 
 export type ExportProgress = { text: string; progress: number | null };
 export type ExportResult = { blob: Blob; filename: string };

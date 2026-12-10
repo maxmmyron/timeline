@@ -62,7 +62,7 @@ declare global {
 			end: number;
 			trackId: string;
 			timelineZ: number;
-			effects?: import("$lib/effects").ClipEffect[];
+			effects?: import("#lib/effects.ts").ClipEffect[];
 
 		}
 

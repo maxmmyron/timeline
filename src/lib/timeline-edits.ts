@@ -1,10 +1,10 @@
 import { v4 as uuid } from "uuid";
-import { effectProgress } from "$lib/effects";
-import { audioClips, selected, timelineTracks, trackTargets, videoClips } from "$lib/stores";
-import { createClip } from "$lib/utils";
-import { getClipDuration, getClipEndPos } from "$lib/clip-timing";
+import { effectProgress } from "#lib/effects.ts";
+import { audioClips, selected, timelineTracks, trackTargets, videoClips } from "#lib/stores.ts";
+import { createClip } from "#lib/utils.ts";
+import { getClipDuration, getClipEndPos } from "#lib/clip-timing.ts";
 import { get, type Writable } from "svelte/store";
-import { canEditTrack, trackKind, type TimelineTrack, type TrackKind } from "$lib/timeline-tracks";
+import { canEditTrack, trackKind, type TimelineTrack, type TrackKind } from "#lib/timeline-tracks.ts";
 
 type ClipRef<K extends App.MediaType = App.MediaType> = { uuid: string; type: K };
 

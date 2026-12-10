@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { audioClips, loopPlayback, paused, pointerMode, scale, selected, time, videoClips } from "$lib/stores";
-  import { fitTimelineToProject, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
-  import { getTimelineEnd } from "$lib/clip-timing";
+  import { audioClips, loopPlayback, paused, pointerMode, scale, selected, time, videoClips } from "#lib/stores.ts";
+  import { fitTimelineToProject, updateScrubberAndScroll, zoomTimeline } from "#lib/utils.ts";
+  import { getTimelineEnd } from "#lib/clip-timing.ts";
   import IconButton from "../IconButton.svelte";
   import Runtime from "../Runtime.svelte";
-  import { handlePlaybackSpace } from "$lib/playback-shortcut";
-  import { getEditorShortcut, keyOpenAutomation } from "$lib/editor-shortcuts";
-  import { duplicateSelectedClip, getClipBoundary, splitTimelineClip } from "$lib/timeline-edits";
+  import { handlePlaybackSpace } from "#lib/playback-shortcut.ts";
+  import { getEditorShortcut, keyOpenAutomation } from "#lib/editor-shortcuts.ts";
+  import { duplicateSelectedClip, getClipBoundary, splitTimelineClip } from "#lib/timeline-edits.ts";
   import ShortcutReference from "../ShortcutReference.svelte";
 
   let shortcutReference = $state<ReturnType<typeof ShortcutReference>>()!;

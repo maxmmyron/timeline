@@ -1,11 +1,11 @@
 import { get } from "svelte/store";
 import { afterEach, describe, expect, it } from "vitest";
-import { planExport } from "$lib/export-plan";
-import { audioClips, selected, timelineTracks, trackTargets, videoClips } from "$lib/stores";
-import { deleteSelectedClip, duplicateClip, duplicateSelectedClip, splitClip, splitTimelineClip } from "$lib/timeline-edits";
-import { clipsInPaintOrder, clipsOnEnabledTracks, DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
-import { addTrack, moveClipToTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack, trackOrderAt } from "$lib/track-edits";
-import { createClip } from "$lib/utils";
+import { planExport } from "#lib/export-plan.ts";
+import { audioClips, selected, timelineTracks, trackTargets, videoClips } from "#lib/stores.ts";
+import { deleteSelectedClip, duplicateClip, duplicateSelectedClip, splitClip, splitTimelineClip } from "#lib/timeline-edits.ts";
+import { clipsInPaintOrder, clipsOnEnabledTracks, DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "#lib/timeline-tracks.ts";
+import { addTrack, moveClipToTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack, trackOrderAt } from "#lib/track-edits.ts";
+import { createClip } from "#lib/utils.ts";
 
 const image = () => createClip<"image">({ type: "image", title: "Still", uuid: "image", duration: 5, dimensions: [32, 24], videoSrc: "blob:image" }, { offset: 1 });
 const audio = () => createClip<"audio">({ type: "audio", title: "Tone", uuid: "audio", duration: 5, audioSrc: "blob:audio" }, { offset: 1 });

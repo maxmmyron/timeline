@@ -1,9 +1,9 @@
 
 import { derived, writable, type Writable } from "svelte/store";
-import type { createMediaFromFile } from "$lib/loader";
+import type { createMediaFromFile } from "#lib/loader.ts";
 
-import { DEFAULT_EXPORT_SETTINGS } from "$lib/export-settings";
-import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS, type TimelineTrack } from "$lib/timeline-tracks";
+import { DEFAULT_EXPORT_SETTINGS } from "#lib/export-settings.ts";
+import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS, type TimelineTrack } from "#lib/timeline-tracks.ts";
 
 
 export const selected: Writable<[string, App.MediaType] | null> = writable(null);

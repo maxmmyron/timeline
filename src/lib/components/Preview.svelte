@@ -1,14 +1,14 @@
 <script lang="ts">
   import { on } from "svelte/events";
-  import { openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, timelineTracks, videoClips } from "$lib/stores";
-  import { getClipSourceTime } from "$lib/clip-timing";
-  import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, type Box, type Corner, type Guide } from "$lib/preview-transform";
-  import { editTransform, sampleTransform, shouldRecordTransform, type VisualClip } from "$lib/transform-automation";
+  import { openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, timelineTracks, videoClips } from "#lib/stores.ts";
+  import { getClipSourceTime } from "#lib/clip-timing.ts";
+  import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, type Box, type Corner, type Guide } from "#lib/preview-transform.ts";
+  import { editTransform, sampleTransform, shouldRecordTransform, type VisualClip } from "#lib/transform-automation.ts";
   import Icon from "./Icon.svelte";
   import TimelineLayers from "./TimelineLayers.svelte";
-  import { clipsOnEnabledTracks, isTrackLocked } from "$lib/timeline-tracks";
-  import { clampPreviewPan, wheelPreview, type PreviewCamera } from "$lib/preview-camera";
-  import { updateTimelineClip } from "$lib/timeline-edits";
+  import { clipsOnEnabledTracks, isTrackLocked } from "#lib/timeline-tracks.ts";
+  import { clampPreviewPan, wheelPreview, type PreviewCamera } from "#lib/preview-camera.ts";
+  import { updateTimelineClip } from "#lib/timeline-edits.ts";
 
   const corners = ["nw", "ne", "sw", "se"] as const;
   const cornerNames = { nw: "top left", ne: "top right", sw: "bottom left", se: "bottom right" };

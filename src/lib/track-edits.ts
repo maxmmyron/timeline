@@ -1,8 +1,8 @@
 import { get } from "svelte/store";
 import { v4 as uuid } from "uuid";
-import { audioClips, timelineTracks, trackTargets, videoClips } from "$lib/stores";
-import { nextClipZ, trackMoveRange, trackRemovalDestination, type TimelineTrack, type TrackKind } from "$lib/timeline-tracks";
-import { updateTimelineClip } from "$lib/timeline-edits";
+import { audioClips, timelineTracks, trackTargets, videoClips } from "#lib/stores.ts";
+import { nextClipZ, trackMoveRange, trackRemovalDestination, type TimelineTrack, type TrackKind } from "#lib/timeline-tracks.ts";
+import { updateTimelineClip } from "#lib/timeline-edits.ts";
 
 export function targetTrack(id: string) {
   const track = get(timelineTracks).find((item) => item.id === id);

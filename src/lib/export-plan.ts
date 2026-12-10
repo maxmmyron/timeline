@@ -1,8 +1,8 @@
-import { getMediaSource } from "$lib/loader";
-import type { EffectKind } from "$lib/effects";
-import { DEFAULT_EXPORT_SETTINGS, EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportSettings } from "$lib/export-settings";
-import { clipsInRenderOrder, DEFAULT_TRACKS, type TimelineTrack } from "$lib/timeline-tracks";
-import { getClipDuration, getClipEndPos, getTimelineEnd } from "$lib/clip-timing";
+import { getMediaSource } from "#lib/loader.ts";
+import type { EffectKind } from "#lib/effects.ts";
+import { DEFAULT_EXPORT_SETTINGS, EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportSettings } from "#lib/export-settings.ts";
+import { clipsInRenderOrder, DEFAULT_TRACKS, type TimelineTrack } from "#lib/timeline-tracks.ts";
+import { getClipDuration, getClipEndPos, getTimelineEnd } from "#lib/clip-timing.ts";
 
 
 export const EXPORT_FPS = DEFAULT_EXPORT_SETTINGS.fps;

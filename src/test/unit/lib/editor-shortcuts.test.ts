@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimAutomationKey, getEditorShortcut, keyOpenAutomation, releaseAutomationKey } from "$lib/editor-shortcuts";
+import { claimAutomationKey, getEditorShortcut, keyOpenAutomation, releaseAutomationKey } from "#lib/editor-shortcuts.ts";
 
 function match(key: string, init: KeyboardEventInit = {}, target: HTMLElement = document.body) {
   const event = new KeyboardEvent("keydown", { key, ...init });

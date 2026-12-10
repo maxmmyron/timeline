@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { audioClips, timelineTracks, videoClips } from "$lib/stores";
-  import { clipsInRenderOrder, isTrackLocked } from "$lib/timeline-tracks";
+  import { audioClips, timelineTracks, videoClips } from "#lib/stores.ts";
+  import { clipsInRenderOrder, isTrackLocked } from "#lib/timeline-tracks.ts";
   import TimelineMedia from "./TimelineMedia.svelte";
 
   const layers = $derived(clipsInRenderOrder([...$videoClips, ...$audioClips], $timelineTracks));

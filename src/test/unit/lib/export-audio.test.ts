@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { EXPORT_SAMPLE_RATE, makeAudioMixer, makeAudioRender } from "$lib/export-audio";
+import { EXPORT_SAMPLE_RATE, makeAudioMixer, makeAudioRender } from "#lib/export-audio.ts";
 import { AudioSample, AudioSampleSink, InputAudioTrack } from "mediabunny";
-import { createClip } from "$lib/utils";
+import { createClip } from "#lib/utils.ts";
 
 it.each([30, 29.97])("writes contiguous sample-clock blocks and trims the tail at %s fps", async (fps) => {
   const blocks: { start: number; size: number; left: number; right: number }[] = [];

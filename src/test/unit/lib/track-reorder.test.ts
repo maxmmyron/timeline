@@ -1,7 +1,7 @@
 import { get } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTrackReorderController, trackDragPlacement, trackEdgeScroll, trackOffset, type TrackDragOrigin } from "$lib/components/Timeline/track-reorder";
-import { DEFAULT_TRACKS, trackMoveRange, type TimelineTrack } from "$lib/timeline-tracks";
+import { createTrackReorderController, trackDragPlacement, trackEdgeScroll, trackOffset, type TrackDragOrigin } from "#lib/components/Timeline/track-reorder.ts";
+import { DEFAULT_TRACKS, trackMoveRange, type TimelineTrack } from "#lib/timeline-tracks.ts";
 
 const origin: TrackDragOrigin = { from: 2, first: 1, last: 4, height: 32, startY: 100, startScrollTop: 40, startOffset: 0 };
 const video = (number: number, locked = false): TimelineTrack => ({ ...DEFAULT_TRACKS[0], id: `v${number}`, number, locked });

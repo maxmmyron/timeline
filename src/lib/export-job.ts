@@ -1,5 +1,5 @@
-import { usesVisualEffect, type ExportPlan } from "$lib/export-plan";
-import { exportMonitorSize, type ExportReporter, type ExportResult, type WorkerRequest, type WorkerResponse } from "$lib/export-protocol";
+import { usesVisualEffect, type ExportPlan } from "#lib/export-plan.ts";
+import { exportMonitorSize, type ExportReporter, type ExportResult, type WorkerRequest, type WorkerResponse } from "#lib/export-protocol.ts";
 
 async function readAssets(plan: ExportPlan, signal: AbortSignal) {
   const sources = new Map(plan.clips.map(({ src, clip }) => [src, clip.media.title]));
@@ -66,7 +66,7 @@ export async function renderExport(plan: ExportPlan, preview: HTMLCanvasElement,
     const result = await renderInWorker({ plan, assets, blur: usesVisualEffect(plan, "blur") }, signal, report, preview);
     if (result) return result;
   }
-  const [{ renderOffline }, { makeDocumentCanvas }] = await Promise.all([import("$lib/export-renderer"), import("$lib/export-painter")]);
+  const [{ renderOffline }, { makeDocumentCanvas }] = await Promise.all([import("#lib/export-renderer.ts"), import("#lib/export-painter.ts")]);
   signal.throwIfAborted();
   const size = exportMonitorSize(plan.width, plan.height);
   preview.width = size.width;

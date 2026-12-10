@@ -1,4 +1,4 @@
-import { lerpAutomation } from "$lib/utils";
+import { lerpAutomation } from "#lib/utils.ts";
 
 export type VisualClip = App.VideoClip | App.ImageClip;
 export type TransformChannel = keyof App.Transform;

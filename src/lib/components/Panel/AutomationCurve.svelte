@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { sampleCurve, unit, type EffectPoint } from "$lib/effects";
+  import { sampleCurve, unit, type EffectPoint } from "#lib/effects.ts";
 
   interface Props {
     points: readonly EffectPoint[];

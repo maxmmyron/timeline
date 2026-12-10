@@ -1,7 +1,7 @@
-import type { ExportVideoFrame } from "$lib/export-video";
-import { videoFilter } from "$lib/effects";
-import type { sampleClipFrame } from "$lib/clip-frame";
-import type { ExportClip } from "$lib/export-plan";
+import type { ExportVideoFrame } from "#lib/export-video.ts";
+import { videoFilter } from "#lib/effects.ts";
+import type { sampleClipFrame } from "#lib/clip-frame.ts";
+import type { ExportClip } from "#lib/export-plan.ts";
 
 type Surface = HTMLCanvasElement | OffscreenCanvas;
 export type PaintContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

@@ -1,13 +1,13 @@
 import { get } from "svelte/store";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEffect, sampleEffects } from "$lib/effects";
-import { getClipDuration, getClipSourceTime } from "$lib/clip-timing";
-import { audioClips, selected, time, timelineTracks, trackTargets, videoClips } from "$lib/stores";
-import { addMediaToTimeline, deleteSelectedClip, duplicateSelectedClip, getClipBoundary, removeTimelineClipsUsingMedia, splitClip, splitTimelineClip, toggleClipSelection, updateTimelineClip } from "$lib/timeline-edits";
-import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
-import { addTrack, moveClipToTrack, toggleTrack } from "$lib/track-edits";
-import { sampleTransform } from "$lib/transform-automation";
-import { createClip } from "$lib/utils";
+import { createEffect, sampleEffects } from "#lib/effects.ts";
+import { getClipDuration, getClipSourceTime } from "#lib/clip-timing.ts";
+import { audioClips, selected, time, timelineTracks, trackTargets, videoClips } from "#lib/stores.ts";
+import { addMediaToTimeline, deleteSelectedClip, duplicateSelectedClip, getClipBoundary, removeTimelineClipsUsingMedia, splitClip, splitTimelineClip, toggleClipSelection, updateTimelineClip } from "#lib/timeline-edits.ts";
+import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "#lib/timeline-tracks.ts";
+import { addTrack, moveClipToTrack, toggleTrack } from "#lib/track-edits.ts";
+import { sampleTransform } from "#lib/transform-automation.ts";
+import { createClip } from "#lib/utils.ts";
 
 const makeVideo = () => createClip<"video">({
   type: "video", title: "Sample", uuid: "sample", duration: 10, dimensions: [320, 240], audioSrc: "blob:sample", videoSrc: "blob:sample",

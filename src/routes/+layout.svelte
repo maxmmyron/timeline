@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { aCtx, paused, safeRes } from "$lib/stores";
+  import { aCtx, paused, safeRes } from "#lib/stores.ts";
   import { onMount, type Snippet } from "svelte";
   import { on } from "svelte/events";
   import "../app.pcss";

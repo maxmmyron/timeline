@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { aCtx, paused, scrubbing, time, volumeMultiplier } from "$lib/stores";
-  import { rightChannelAnalyzer, leftChannelAnalyzer } from "$lib/components/VolumeMeter.svelte";
-  import { createPlaybackSync } from "$lib/playback";
-  import { createAudioEffects, videoFilter } from "$lib/effects";
-  import { sampleClipFrame } from "$lib/clip-frame";
-  import { getMediaSource } from "$lib/loader";
+  import { aCtx, paused, scrubbing, time, volumeMultiplier } from "#lib/stores.ts";
+  import { rightChannelAnalyzer, leftChannelAnalyzer } from "#lib/components/VolumeMeter.svelte";
+  import { createPlaybackSync } from "#lib/playback.ts";
+  import { createAudioEffects, videoFilter } from "#lib/effects.ts";
+  import { sampleClipFrame } from "#lib/clip-frame.ts";
+  import { getMediaSource } from "#lib/loader.ts";
   import { onMount } from "svelte";
 
   const { clip, layer, locked }: { clip: App.Clip; layer: number; locked: boolean } = $props();

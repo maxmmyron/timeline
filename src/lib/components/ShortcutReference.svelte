@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { editorShortcuts } from "$lib/editor-shortcuts";
+  import { editorShortcuts } from "#lib/editor-shortcuts.ts";
 
   let dialog = $state<HTMLDialogElement>();
   export function show() {

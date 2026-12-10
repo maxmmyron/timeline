@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { videoClips, selected, paused, audioClips, aCtx } from "$lib/stores";
-  import TimelineRibbon from "$lib/components/TimelineRibbon/TimelineRibbon.svelte";
-  import Timeline from "$lib/components/Timeline/Timeline.svelte";
-  import InspectorPanel from "$lib/components/Panel/InspectorPanel.svelte";
-  import { frame } from "$lib/utils";
-  import { deleteSelectedClip } from "$lib/timeline-edits";
-  import MediaPanel from "$lib/components/Panel/MediaPanel.svelte";
-  import Preview from "$lib/components/Preview.svelte";
+  import { videoClips, selected, paused, audioClips, aCtx } from "#lib/stores.ts";
+  import TimelineRibbon from "#lib/components/TimelineRibbon/TimelineRibbon.svelte";
+  import Timeline from "#lib/components/Timeline/Timeline.svelte";
+  import InspectorPanel from "#lib/components/Panel/InspectorPanel.svelte";
+  import { frame } from "#lib/utils.ts";
+  import { deleteSelectedClip } from "#lib/timeline-edits.ts";
+  import MediaPanel from "#lib/components/Panel/MediaPanel.svelte";
+  import Preview from "#lib/components/Preview.svelte";
 
-  import VolumeMeter from "$lib/components/VolumeMeter.svelte";
-  import Panel from "$lib/components/Panel/Panel.svelte";
-  import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
+  import VolumeMeter from "#lib/components/VolumeMeter.svelte";
+  import Panel from "#lib/components/Panel/Panel.svelte";
+  import ExportPanel from "#lib/components/Panel/ExportPanel.svelte";
 
   $effect(() => {
     if ($aCtx) void ($paused ? $aCtx.suspend() : $aCtx.resume()).catch(() => {});

@@ -1,12 +1,12 @@
 <script lang="ts">
   import AutomationCurve from "./AutomationCurve.svelte";
-  import { paused, time } from "$lib/stores";
-  import { createEffect, effectKinds, effectLabels, effectProgress, sampleCurve, type ClipEffect, type EffectKind } from "$lib/effects";
-  import { updateScrubberAndScroll } from "$lib/utils";
+  import { paused, time } from "#lib/stores.ts";
+  import { createEffect, effectKinds, effectLabels, effectProgress, sampleCurve, type ClipEffect, type EffectKind } from "#lib/effects.ts";
+  import { updateScrubberAndScroll } from "#lib/utils.ts";
   import { onDestroy } from "svelte";
-  import { clipProgress, getClipSourceTime } from "$lib/clip-timing";
-  import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
-  import { updateTimelineClip } from "$lib/timeline-edits";
+  import { clipProgress, getClipSourceTime } from "#lib/clip-timing.ts";
+  import { claimAutomationKey, releaseAutomationKey } from "#lib/editor-shortcuts.ts";
+  import { updateTimelineClip } from "#lib/timeline-edits.ts";
 
   let { current }: { current: App.Clip } = $props();
 

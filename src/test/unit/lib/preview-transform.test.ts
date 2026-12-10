@@ -1,6 +1,6 @@
-import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, rotatedCorner } from "$lib/preview-transform";
-import { createAutomation, createClip, lerpAutomation } from "$lib/utils";
-import { editTransform, sampleTransform, shouldRecordTransform } from "$lib/transform-automation";
+import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, rotatedCorner } from "#lib/preview-transform.ts";
+import { createAutomation, createClip, lerpAutomation } from "#lib/utils.ts";
+import { editTransform, sampleTransform, shouldRecordTransform } from "#lib/transform-automation.ts";
 import { describe, expect, it } from "vitest";
 
 const box = { x: 100, y: 100, width: 200, height: 100 };

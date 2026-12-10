@@ -1,4 +1,4 @@
-import type { sampleTransform } from "$lib/transform-automation";
+import type { sampleTransform } from "#lib/transform-automation.ts";
 
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };

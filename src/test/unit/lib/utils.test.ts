@@ -1,6 +1,6 @@
-import { scale, scroll, time, timelineWidth } from "$lib/stores";
-import { createAutomation, createClip, fitTimelineToProject, getClipTrimEdge, getRulerInterval, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "$lib/utils";
-import { getClipDuration, getClipEndPos, getClipSourceTime, getTimelineEnd } from "$lib/clip-timing";
+import { scale, scroll, time, timelineWidth } from "#lib/stores.ts";
+import { createAutomation, createClip, fitTimelineToProject, getClipTrimEdge, getRulerInterval, lerpAutomation, updateScrubberAndScroll, zoomTimeline } from "#lib/utils.ts";
+import { getClipDuration, getClipEndPos, getClipSourceTime, getTimelineEnd } from "#lib/clip-timing.ts";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
