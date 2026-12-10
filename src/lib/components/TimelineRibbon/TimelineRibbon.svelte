@@ -9,9 +9,9 @@
   import { duplicateSelectedClip, getClipBoundary, splitTimelineClip } from "$lib/timeline-edits";
   import ShortcutReference from "../ShortcutReference.svelte";
 
-  let shortcutReference: ShortcutReference;
+  let shortcutReference = $state<ReturnType<typeof ShortcutReference>>()!;
 
-  $: projectEnd = getTimelineEnd([...$videoClips, ...$audioClips]);
+  let projectEnd = $derived(getTimelineEnd([...$videoClips, ...$audioClips]));
 
 
   const decrease = () => zoomTimeline($scale / 1.5);
@@ -58,9 +58,9 @@
 </script>
 
 <svelte:window
-  on:keydown|capture={(event) => handlePlaybackSpace(event, togglePlayback)}
-  on:keyup|capture={(event) => handlePlaybackSpace(event, togglePlayback)}
-  on:keydown={(e) => {
+  onkeydowncapture={(event) => handlePlaybackSpace(event, togglePlayback)}
+  onkeyupcapture={(event) => handlePlaybackSpace(event, togglePlayback)}
+  onkeydown={(e) => {
     if (handleShortcut(e) || e.defaultPrevented || e.isComposing) return;
     const target = e.target;
     if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, button, a, [role="grid"], [aria-label="Timeline horizontal scroll"]'))) return;
@@ -92,20 +92,20 @@
       alt="Select clips (V)"
       aria-keyshortcuts="V"
       toggled={$pointerMode === "select"}
-      on:click={() => ($pointerMode = "select")}
+      onclick={() => ($pointerMode = "select")}
     />
     <IconButton
       name="SplitClip"
       alt="Split Clip tool (C)"
       aria-keyshortcuts="C"
       toggled={$pointerMode === "slice"}
-      on:click={() => ($pointerMode = "slice")}
+      onclick={() => ($pointerMode = "slice")}
     />
   </div>
   <div class="flex items-center gap-1 border-l border-[var(--line)] pl-2">
-    <IconButton name="ZoomOut" alt="Zoom Out" on:click={decrease} />
-    <input class="w-12 sm:w-20" aria-label="Timeline zoom" aria-valuetext={`${Math.round($scale * 100)}%`} type="range" min={Math.log(0.02)} max={Math.log(5)} step="any" value={Math.log($scale)} on:input={(event) => zoomTimeline(Math.exp(event.currentTarget.valueAsNumber))} />
-    <IconButton name="ZoomIn" alt="Zoom In" on:click={increase} />
+    <IconButton name="ZoomOut" alt="Zoom Out" onclick={decrease} />
+    <input class="w-12 sm:w-20" aria-label="Timeline zoom" aria-valuetext={`${Math.round($scale * 100)}%`} type="range" min={Math.log(0.02)} max={Math.log(5)} step="any" value={Math.log($scale)} oninput={(event) => zoomTimeline(Math.exp(event.currentTarget.valueAsNumber))} />
+    <IconButton name="ZoomIn" alt="Zoom In" onclick={increase} />
     <span class="hidden w-9 text-right text-[11px] tabular-nums sm:inline">{Math.round($scale * 100)}%</span>
   </div>
   <div class="ml-auto flex items-center gap-0.5">
@@ -113,21 +113,21 @@
     <IconButton
       name="BeginningSkip"
       alt="Skip to start"
-      on:click={() => seekTo(0)}
+      onclick={() => seekTo(0)}
     />
     <IconButton
       name={$paused ? "Play" : "Pause"}
       alt={$paused ? "Play" : "Pause"}
-      on:click={togglePlayback}
+      onclick={togglePlayback}
     />
     <IconButton
       name="EndSkip"
       alt="Skip to end"
-      on:click={() => seekTo(projectEnd)}
+      onclick={() => seekTo(projectEnd)}
     />
   </div>
   <span class="border border-[var(--line)] bg-[var(--inset)] px-1.5 py-0.5 text-[var(--accent)]"><Runtime time={$time} /></span>
-  <button type="button" class="editor-control h-6 w-6" aria-label="Editor shortcuts" aria-keyshortcuts="?" title="Editor shortcuts (?)" on:click={() => shortcutReference.show()}>?</button>
+  <button type="button" class="editor-control h-6 w-6" aria-label="Editor shortcuts" aria-keyshortcuts="?" title="Editor shortcuts (?)" onclick={() => shortcutReference.show()}>?</button>
 </div>
 
 <ShortcutReference bind:this={shortcutReference} />

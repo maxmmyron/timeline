@@ -1,9 +1,9 @@
 <script lang="ts">
   import { editorShortcuts } from "$lib/editor-shortcuts";
 
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>();
   export function show() {
-    if (!dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) dialog.showModal();
   }
 
   const existing = [

@@ -1,19 +1,25 @@
 <script lang="ts">
-  export let panels: string[];
-  export let currentPanel = panels[0];
+  import type { Snippet } from "svelte";
+
+  let { panels, currentPanel = $bindable(), children }: {
+    panels: string[];
+    currentPanel?: string;
+    children: Snippet;
+  } = $props();
+  const active = $derived(currentPanel ?? panels[0]);
 </script>
 
 <section class="editor-frame flex flex-col overflow-hidden">
   <header class="editor-bar flex items-stretch overflow-x-auto [scrollbar-width:thin]">
     {#if panels.length === 1}
-      <h2 class="editor-label flex items-center px-2.5">{currentPanel}</h2>
+      <h2 class="editor-label flex items-center px-2.5">{active}</h2>
     {:else}
       {#each panels as panel}
         <button
           type="button"
           class="panel-tab editor-label shrink-0 px-2.5 hover:bg-[var(--surface)]"
-          aria-pressed={panel === currentPanel}
-          on:click={() => (currentPanel = panel)}
+          aria-pressed={panel === active}
+          onclick={() => (currentPanel = panel)}
         >
           {panel}
         </button>
@@ -21,7 +27,7 @@
     {/if}
   </header>
   <div class="relative min-h-0 flex-1 overflow-hidden">
-    <slot />
+    {@render children()}
   </div>
 </section>
 

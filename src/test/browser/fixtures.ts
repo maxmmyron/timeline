@@ -1,13 +1,13 @@
 import "../../app.pcss";
-import { tick } from "svelte";
+import { flushSync, mount, tick, unmount, type Component, type MountOptions } from "svelte";
 import TimelineLayers from "$lib/components/TimelineLayers.svelte";
 import Timeline from "$lib/components/Timeline/Timeline.svelte";
 import TimelineRibbon from "$lib/components/TimelineRibbon/TimelineRibbon.svelte";
 import Preview from "$lib/components/Preview.svelte";
 import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
-import InspectorPanel from "$lib/components/Panel/InspectorPanel.svelte";
+import InspectorFixture from "./InspectorFixture.svelte";
 import { get } from "svelte/store";
-import { audioClips, exportSettings, loopPlayback, paused, pointerMode, recordTransformDrags, res, scale, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
+import { audioClips, exportSettings, loopPlayback, paused, pointerMode, recordTransformDrags, res, scale, scaleFactor, scroll, selected, time, timelineTracks, trackTargets, videoClips, volumeMultiplier } from "$lib/stores";
 import { deleteSelectedClip } from "$lib/timeline-edits";
 import { DEFAULT_TRACKS, DEFAULT_TRACK_TARGETS } from "$lib/timeline-tracks";
 import { moveClipToTrack, toggleTrack } from "$lib/track-edits";
@@ -26,7 +26,7 @@ const controls = document.querySelector<HTMLElement>("#controls")!;
 const red = "#d04030";
 const blue = "#3060d0";
 const green = "#20d060";
-const instances: { $destroy(): void }[] = [];
+const sceneTeardowns: (() => void | Promise<void>)[] = [];
 const urls: string[] = [];
 let effectScene = false;
 let previousExport: Blob | undefined;
@@ -66,8 +66,14 @@ function constantEffect(kind: EffectKind, amount: number, enabled = true) {
   return { ...createEffect(kind), enabled, points: [{ x: 0, y: amount }, { x: 1, y: amount }] };
 }
 
-function resetScene() {
-  for (const component of instances.splice(0).reverse()) component.$destroy();
+function mountFixture<Props extends Record<string, unknown>>(component: Component<Props>, options: MountOptions<Props>) {
+  // Match the old constructor's synchronous initialization without playing initial transitions.
+  const instance = flushSync(() => mount(component, { intro: false, ...options }));
+  return () => unmount(instance);
+}
+
+async function resetScene() {
+  for (const teardown of sceneTeardowns.splice(0).reverse()) await teardown();
   for (const src of urls.splice(0)) URL.revokeObjectURL(src);
   effectScene = false;
   previousExport = undefined;
@@ -89,7 +95,7 @@ function resetScene() {
 }
 
 async function scene(effects: boolean | "distort" | "blur-distort") {
-  resetScene();
+  await resetScene();
   effectScene = effects === true;
   const back = await still(red, width, height, 0.2, 1.2);
   const patterned = typeof effects === "string";
@@ -121,7 +127,7 @@ async function scene(effects: boolean | "distort" | "blur-distort") {
   }
   // Intentionally pass the higher layer first: z-order, not array order, should win.
   videoClips.set([front, back]);
-  instances.push(new TimelineLayers({ target: surface }));
+  sceneTeardowns.push(mountFixture(TimelineLayers, { target: surface }));
   await tick();
   await Promise.all(Array.from(surface.querySelectorAll("img"), (image) => image.decode()));
 }
@@ -131,8 +137,8 @@ async function trackScene() {
   const area = document.createElement("div");
   area.style.cssText = "display:flex;height:260px";
   controls.before(area);
-  const timeline = new Timeline({ target: area });
-  instances.push({ $destroy() { timeline.$destroy(); area.remove(); } });
+  sceneTeardowns.push(() => area.remove());
+  sceneTeardowns.push(mountFixture(Timeline, { target: area }));
   clickTrackControl("Add video track");
   clickTrackControl("Add audio track");
   await tick();
@@ -248,21 +254,22 @@ async function checkTrackScrolling() {
   const last = region.querySelector<HTMLElement>(`[data-track-row="${get(trackTargets).audio}"]`)!;
   const header = region.querySelector<HTMLElement>('[aria-label="Add audio track"]')!;
   const bounds = region.getBoundingClientRect();
-  if (region.scrollTop <= 0 || last.getBoundingClientRect().bottom > bounds.bottom + 1 || header.getBoundingClientRect().top < bounds.top) {
-    throw new Error("New tracks did not scroll into view with the ruler controls pinned");
+  const lastBottom = last.getBoundingClientRect().bottom;
+  const rulerTop = header.getBoundingClientRect().top;
+  if (region.scrollTop <= 0 || lastBottom > bounds.bottom + 1 || rulerTop < bounds.top) {
+    throw new Error(`New tracks did not scroll into view with the ruler controls pinned: scroll=${region.scrollTop}/${region.scrollHeight - region.clientHeight}, row bottom=${lastBottom}, ruler top=${rulerTop}, viewport=${bounds.top}–${bounds.bottom}`);
   }
 }
 
 async function volumeGraphScene() {
-  resetScene();
+  await resetScene();
   const clip = createClip<"audio">({ type: "audio", title: "Tone", uuid: "graph", duration: 4, audioSrc: "blob:tone" }, { offset: 2 });
   audioClips.set([clip]);
   selected.set([clip.uuid, clip.type]);
   time.set(3);
+  sceneTeardowns.push(mountFixture(InspectorFixture, { target: controls }));
   window.addEventListener("keydown", deleteSelectedClip);
-  const inspector = new InspectorPanel({ target: controls, props: { clip } });
-  const unsubscribe = audioClips.subscribe(([current]) => { if (current) inspector.$set({ clip: current }); });
-  instances.push({ $destroy() { window.removeEventListener("keydown", deleteSelectedClip); unsubscribe(); inspector.$destroy(); } });
+  sceneTeardowns.push(() => window.removeEventListener("keydown", deleteSelectedClip));
   const pan = controls.querySelector<HTMLInputElement>('input[type="range"][aria-label="Pan"]')!;
   pan.value = "-0.25";
   pan.dispatchEvent(new Event("input", { bubbles: true }));
@@ -297,8 +304,8 @@ function focusVolumeKey(index: number) {
 
 const loopLabel = "Loop the timeline (L)";
 async function loopControlScene() {
-  resetScene();
-  instances.push(new TimelineRibbon({ target: controls }));
+  await resetScene();
+  sceneTeardowns.push(mountFixture(TimelineRibbon, { target: controls }));
   await tick();
   return controlCenter(loopLabel);
 }
@@ -345,17 +352,16 @@ function trimTimings() {
 }
 
 async function transformDragScene() {
-  resetScene();
+  await resetScene();
   const clip = await still(blue, 32, 24, 0, 3);
   videoClips.set([clip]);
   selected.set([clip.uuid, "image"]);
   const previewArea = document.createElement("div");
   previewArea.style.cssText = "width:400px;height:216px";
   controls.append(previewArea);
-  const preview = new Preview({ target: previewArea });
-  const inspector = new InspectorPanel({ target: controls, props: { clip } });
-  const unsubscribe = videoClips.subscribe(([current]) => { if (current) inspector.$set({ clip: current }); });
-  instances.push({ $destroy() { unsubscribe(); inspector.$destroy(); preview.$destroy(); previewArea.remove(); } });
+  sceneTeardowns.push(() => previewArea.remove());
+  sceneTeardowns.push(mountFixture(Preview, { target: previewArea }));
+  sceneTeardowns.push(mountFixture(InspectorFixture, { target: controls }));
   clickTrackControl("Edit Position X automation");
   await tick();
   const input = controls.querySelector<HTMLInputElement>('label[title="Position X px"] input')!;
@@ -426,9 +432,9 @@ function installStereoTones() {
 }
 
 async function withExportPanel<T>(run: () => Promise<T>) {
-  const panel = new ExportPanel({ target: controls });
+  const teardown = mountFixture(ExportPanel, { target: controls });
   try { return await run(); }
-  finally { panel.$destroy(); }
+  finally { await teardown(); }
 }
 
 function find<T extends Element>(query: () => T | null, description: string): Promise<T> {
@@ -490,29 +496,29 @@ async function checkOutputControls() {
   const root = document.documentElement;
   const theme = root.dataset.theme;
   controls.style.width = "320px";
-  let panel = new ExportPanel({ target: controls });
   try {
-    for (const mode of ["dark", "light"]) {
-      root.dataset.theme = mode;
+    await withExportPanel(async () => {
+      for (const mode of ["dark", "light"]) {
+        root.dataset.theme = mode;
+        await tick();
+        const section = controls.querySelector<HTMLElement>('section[aria-label="Export project"]')!;
+        if (section.scrollWidth > section.clientWidth) throw new Error(`Export panel overflows at 320 px in ${mode} mode`);
+      }
+      setNumber("width", width + 1);
       await tick();
-      const section = controls.querySelector<HTMLElement>('section[aria-label="Export project"]')!;
-      if (section.scrollWidth > section.clientWidth) throw new Error(`Export panel overflows at 320 px in ${mode} mode`);
-    }
-    setNumber("width", width + 1);
-    await tick();
-    if (!button("Export video").disabled || get(res)[0] !== width) throw new Error("Invalid width was accepted");
-    setNumber("width", width + 16);
-    setNumber("fps", 0);
-    await tick();
-    if (!button("Export video").disabled || get(res)[0] !== width + 16) throw new Error("Output controls did not validate and commit independently");
-    setNumber("fps", 48);
-    await tick();
-    if (button("Export video").disabled) throw new Error("Valid output settings disabled export");
-    panel.$destroy();
-    panel = new ExportPanel({ target: controls });
-    if (controls.querySelector<HTMLInputElement>('input[name="fps"]')!.valueAsNumber !== 48) throw new Error("Frame rate did not survive switching panes");
+      if (!button("Export video").disabled || get(res)[0] !== width) throw new Error("Invalid width was accepted");
+      setNumber("width", width + 16);
+      setNumber("fps", 0);
+      await tick();
+      if (!button("Export video").disabled || get(res)[0] !== width + 16) throw new Error("Output controls did not validate and commit independently");
+      setNumber("fps", 48);
+      await tick();
+      if (button("Export video").disabled) throw new Error("Valid output settings disabled export");
+    });
+    await withExportPanel(async () => {
+      if (controls.querySelector<HTMLInputElement>('input[name="fps"]')!.valueAsNumber !== 48) throw new Error("Frame rate did not survive switching panes");
+    });
   } finally {
-    panel.$destroy();
     controls.style.removeProperty("width");
     if (theme === undefined) delete root.dataset.theme;
     else root.dataset.theme = theme;
@@ -576,7 +582,7 @@ async function compositedStill(at: number) {
 async function renderTrimmedVideo() {
   const source = previousExport;
   if (!source) throw new Error("Render the source fixture before trimming it");
-  resetScene();
+  await resetScene();
   const src = url(source);
   const clip = createClip<"video">({ type: "video", title: "Encoded trim fixture", uuid: "encoded", videoSrc: src, audioSrc: src, dimensions: [width, height], duration: 1.6 }, { offset: 0.2, start: 0.65, end: 0.1 });
   videoClips.set([clip]);
@@ -584,22 +590,93 @@ async function renderTrimmedVideo() {
   return decodeFrames(blob, [0.1, 0.45]);
 }
 
-async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
-  resetScene();
-  const source = canvas(24, 24);
+async function colorWebM(w: number, h: number, colors: string[], frameRate: number) {
+  const source = canvas(w, h);
   const target = new BufferTarget();
   const output = new Output({ target, format: new WebMOutputFormat() });
   const track = new CanvasSource(source.canvas, { codec: "vp8", bitrate: 1_000_000, latencyMode: "quality" });
-  output.addVideoTrack(track, { frameRate: 10 });
+  output.addVideoTrack(track, { frameRate });
   await output.start();
-  const colors = [green, blue, "white"];
   for (const [index, color] of colors.entries()) {
     source.fillStyle = color;
-    source.fillRect(0, 0, 24, 24);
-    await track.add(index / 10, 0.1);
+    source.fillRect(0, 0, w, h);
+    await track.add(index / frameRate, 1 / frameRate);
   }
   await output.finalize();
-  const src = url(new Blob([target.buffer!], { type: "video/webm" }));
+  return url(new Blob([target.buffer!], { type: "video/webm" }));
+}
+
+const scrubColors = ["red", "blue", "lime", "yellow", "magenta", "cyan", "orange", "white"];
+let scrubVideo: { video: HTMLVideoElement; sample: () => string | undefined; frames: Set<string> } | undefined;
+
+async function waitForScrubFrame(sourceTime: number, color: string) {
+  const { video, sample } = scrubVideo!;
+  const deadline = performance.now() + 5000;
+  do {
+    if (video.error) throw new Error(video.error.message);
+    if (video.paused && !video.seeking && Math.abs(video.currentTime - sourceTime) <= 0.01 && sample() === color) return;
+    await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+  } while (performance.now() < deadline);
+  throw new Error(`Expected paused ${color} frame at ${sourceTime}s; got ${sample() ?? "no matching color"} at ${video.currentTime}s (paused=${video.paused}, seeking=${video.seeking})`);
+}
+
+async function scrubVideoScene() {
+  await resetScene();
+  const frameRate = 30;
+  const colors = scrubColors.flatMap((color) => Array<string>(frameRate / 2).fill(color));
+  const w = 320, h = 240;
+  const src = await colorWebM(w, h, colors, frameRate);
+  const offset = 0.4, start = 0.9;
+  const clip = createClip<"video">({ type: "video", title: "Scrub fixture", uuid: "scrub", videoSrc: src, audioSrc: src, dimensions: [w, h], duration: colors.length / frameRate }, { offset, start, end: 0.1 });
+  time.set(0.6);
+  videoClips.set([clip]);
+  sceneTeardowns.push(mountFixture(TimelineLayers, { target: surface }));
+  const area = document.createElement("div");
+  area.style.cssText = "display:flex;height:260px";
+  controls.before(area);
+  sceneTeardowns.push(() => area.remove());
+  sceneTeardowns.push(mountFixture(Timeline, { target: area }));
+  await tick();
+
+  const video = surface.querySelector("video")!;
+  const ctx = canvas(1, 1);
+  const palette = scrubColors.map((color) => [color, pixels(color, 1, 1).getImageData(0, 0, 1, 1).data] as const);
+  const sample = () => {
+    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.drawImage(video, w / 2, h / 2, 1, 1, 0, 0, 1, 1);
+    const rgb = ctx.getImageData(0, 0, 1, 1).data;
+    // Allow for VP8 compression and conversion from video to canvas color space.
+    return palette.find(([, expected]) => expected.every((channel, i) => Math.abs(channel - rgb[i]) <= 32))?.[0];
+  };
+  const frames = new Set<string>();
+  scrubVideo = { video, sample, frames };
+  let observer = 0;
+  sceneTeardowns.push(() => { cancelAnimationFrame(observer); scrubVideo = undefined; });
+  const initialColor = "lime"; // Starts at 1.1s in the source, within the third half-second band.
+  await waitForScrubFrame(1.1, initialColor);
+  const observe = () => {
+    const color = sample();
+    if (color) frames.add(color);
+    observer = requestAnimationFrame(observe);
+  };
+  observer = requestAnimationFrame(observe);
+
+  const { left, top, height } = area.querySelector(".ruler[data-scrub]")!.getBoundingClientRect();
+  const pxPerSecond = get(scaleFactor);
+  const point = (at: number) => ({ x: Math.round(left + at * pxPerSecond), y: Math.round(top + height / 2) });
+  // The held sweep ends in orange. Reserve white for the final, non-frame-aligned seek.
+  const release = point(3.15); // 3.65s is halfway between two 30 fps source timestamps.
+  return { from: point(0.61), sweepTo: point(2.84), release, initialColor, finalSourceTime: start + (release.x - left) / pxPerSecond - offset };
+}
+
+function heldScrubFrames() {
+  return [...scrubVideo!.frames];
+}
+
+async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
+  await resetScene();
+  const src = await colorWebM(24, 24, [green, blue, "white"], 10);
   const back = await still(red, width, height, 0, 0.35);
   const base = await still("#7030a0", width, height, 0.2, 0.3);
   back.timelineZ = 0;
@@ -631,7 +708,7 @@ async function renderSharedVideo(mode: "hold" | "up" | "down" = "hold") {
 }
 
 async function renderFormat(format: "mp4" | "webm" | "mkv", fps: number) {
-  resetScene();
+  await resetScene();
   const duration = 1.25;
   videoClips.set([await still(green, width, height, 0, duration)]);
   const mp4Video = format !== "mp4" || await canEncodeVideo("avc", { width, height, frameRate: fps, bitrate: 1_000_000, latencyMode: "quality" });
@@ -728,7 +805,7 @@ async function checkMixedAudio(blob: Blob) {
 }
 
 async function measureExportCadence() {
-  resetScene();
+  await resetScene();
   const duration = 10;
   const fps = 30;
   const clip = await still(green, 12, 12, 0, duration);
@@ -797,4 +874,4 @@ async function compare(actual: string, reference: string, tolerance: number) {
   return { changed: changed / (width * height), mean: total / (width * height), diff: png(diff) };
 }
 
-Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, volumeGraphScene, volumeGraphKeys, focusVolumeKey, lockPendingVolumeKey, loopControlScene, loopControlState, trimScene, trimDrag, trimTimings, transformDragScene, transformDragPosition, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });
+Object.assign(window, { fixtures: { scene, trackScene, clickTrackControl, trackOutputScene, assertLockedClip, previewAudioTracks, renderTrackStates, trackDragPoints, assertTrackMove, controlCenter, assertTrackOrder, reorderAudioWithKeys, removeVisibility, removeFixtureTrack, prepareTrackSweep, checkTrackScrolling, volumeGraphScene, volumeGraphKeys, focusVolumeKey, lockPendingVolumeKey, loopControlScene, loopControlState, trimScene, trimDrag, trimTimings, scrubVideoScene, heldScrubFrames, waitForScrubFrame, transformDragScene, transformDragPosition, previewAt, expected, renderFrames, compositedStill, renderTrimmedVideo, renderSharedVideo, renderFormat, checkOutputControls, measureExportCadence, cancelExport, compare } });

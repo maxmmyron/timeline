@@ -20,7 +20,7 @@ export function createPlaybackSync() {
     clip: App.Clip,
     sourceTime: number | null,
     paused: boolean,
-    metadataLoaded = false
+    { metadataLoaded = false, scrubbing = false }: { metadataLoaded?: boolean; scrubbing?: boolean } = {}
   ) {
     if (!element) return;
     const active = !!src && sourceTime !== null;
@@ -43,8 +43,10 @@ export function createPlaybackSync() {
     wasPaused = paused;
 
     if (!active) return;
-    // Let the media clock run during normal playback; only seek on discontinuities or scrubs.
-    if ((resync || paused) && Math.abs(element.currentTime - sourceTime) > 0.001) {
+    // Replacing an in-flight seek for every pointer move can starve the decoder.
+    // The next seeked event picks up the latest scrub position instead.
+    const waitingForFrame = scrubbing && paused && clip.type === "video" && element.seeking;
+    if (!waitingForFrame && (resync || paused) && Math.abs(element.currentTime - sourceTime) > 0.001) {
       element.currentTime = sourceTime;
     }
     if (!paused && resync && element.paused) void element.play().catch(() => {});

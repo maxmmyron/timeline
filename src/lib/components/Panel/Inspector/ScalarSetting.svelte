@@ -1,69 +1,94 @@
 <script lang="ts">
   import IconButton from "$lib/components/IconButton.svelte";
   import type { SvelteHTMLElements } from "svelte/elements";
+  import { on } from "svelte/events";
 
-  export let name = "";
-  export let mode: "number" | "range" = "number";
-  export let scalar: number;
-  export let automation: App.Automation | null = null;
-  export let defaultVal = 0;
-  export let strictBounds = false;
-  export let isAutomationVisible = false;
-  export let props: SvelteHTMLElements["input"] & {
-    min: number;
-    max: number;
-    step: number;
-  } = { min: -Infinity, max: Infinity, step: 0.01 };
+  type InputAttributes = SvelteHTMLElements["input"];
+  interface Props extends InputAttributes {
+    label?: string;
+    mode?: "number" | "range";
+    scalar: number;
+    min?: number;
+    max?: number;
+    step?: number;
+    defaultVal?: number;
+    strictBounds?: boolean;
+    automatable?: boolean;
+    isAutomationVisible?: boolean;
+    onscalarreset?: (value: number) => void;
+  }
+
+  let {
+    label,
+    mode = "number",
+    scalar = $bindable(),
+    min = -Infinity,
+    max = Infinity,
+    step = 0.01,
+    defaultVal = 0,
+    strictBounds = false,
+    automatable = false,
+    isAutomationVisible = $bindable(false),
+    class: className,
+    oninput,
+    onchange,
+    onscalarreset,
+    ...restProps
+  }: Props = $props();
 
   let isHovered = false;
-  let clazz = "";
-  export { clazz as class };
+  const clamp = (value: number) => Math.min(max, Math.max(min, value));
 
-  const clamp = (value: number) => Math.min(props.max, Math.max(props.min, value));
+  function wheel(node: HTMLInputElement) {
+    // Svelte's onwheel is passive by default, but the control must consume scrolling while hovered.
+    return on(node, "wheel", (event) => {
+      if (!isHovered) return;
+      event.preventDefault();
+      scalar = clamp(scalar - Math.sign(event.deltaY) * step * (event.shiftKey ? 10 : 1));
+    }, { passive: false });
+  }
 </script>
 
-<label class="flex items-center gap-1 {clazz}" class:w-full={mode === "range"}>
-  {#if name}<p class="mr-1 text-ellipsis text-[var(--muted)]">{name}</p>{/if}
-  {#if mode === "range"}<p class="text-[var(--muted)]">{props.min}</p>{/if}
+<label class={["flex items-center gap-1", className]} class:w-full={mode === "range"}>
+  {#if label}<p class="mr-1 text-ellipsis text-[var(--muted)]">{label}</p>{/if}
+  {#if mode === "range"}<p class="text-[var(--muted)]">{min}</p>{/if}
   <input
     class="h-6 disabled:cursor-not-allowed disabled:opacity-50 {mode === 'range'
       ? 'min-w-0 flex-1'
       : 'editor-control w-11 px-1 text-right tabular-nums'}"
-    disabled={!!automation?.curves.length}
-    {...props}
-    {...$$restProps}
+    {...restProps}
     type={mode}
+    {min}
+    {max}
+    {step}
     value={scalar}
-    on:input={(event) => {
+    oninput={(event) => {
       const value = event.currentTarget.valueAsNumber;
       if ((mode === "range" || !strictBounds) && Number.isFinite(value)) scalar = value;
+      oninput?.call(event.currentTarget, event);
     }}
-    on:change={(event) => {
+    onchange={(event) => {
       const value = event.currentTarget.valueAsNumber;
-      if (Number.isFinite(value)) scalar = strictBounds ? clamp(value) : value;
-      if (mode === "number") event.currentTarget.value = String(scalar);
+      const next = Number.isFinite(value) ? (strictBounds ? clamp(value) : value) : scalar;
+      if (Number.isFinite(value)) scalar = next;
+      if (mode === "number") event.currentTarget.value = String(next);
+      onchange?.call(event.currentTarget, event);
     }}
-    on:mouseenter={() => (isHovered = true)}
-    on:mouseleave={() => (isHovered = false)}
-    on:auxclick={(event) => {
+    onmouseenter={() => (isHovered = true)}
+    onmouseleave={() => (isHovered = false)}
+    onauxclick={(event) => {
       if (event.button !== 1) return;
       event.preventDefault();
-      scalar = defaultVal;
-      if (automation) automation.curves = [];
+      if (onscalarreset) onscalarreset(defaultVal);
+      else scalar = defaultVal;
     }}
-    on:wheel={(event) => {
-      if (!isHovered) return;
-      event.preventDefault();
-      scalar = clamp(scalar - Math.sign(event.deltaY) * props.step * (event.shiftKey ? 10 : 1));
-    }}
-    on:change
-    on:input
+    {@attach wheel}
   />
   {#if mode === "range"}
-    <p class="text-[var(--muted)]">{props.max}</p>
+    <p class="text-[var(--muted)]">{max}</p>
     <output class="editor-control flex h-6 w-11 items-center justify-end px-1 tabular-nums">{scalar.toFixed(2)}</output>
   {/if}
-  {#if automation}
+  {#if automatable}
     <IconButton name="Automation" alt="Edit automation" toggles bind:toggled={isAutomationVisible} showOutline={false} />
   {/if}
 </label>

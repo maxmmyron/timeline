@@ -7,14 +7,20 @@ function mockMedia(kind: "audio" | "video", initialTime = 0) {
   const element = document.createElement(kind);
   let paused = true;
   let readyState = 1;
+  let seeking = false;
   Object.defineProperties(element, {
     paused: { get: () => paused },
     readyState: { get: () => readyState },
+    seeking: { get: () => seeking },
   });
   element.currentTime = initialTime;
   vi.spyOn(element, "play").mockImplementation(async () => { paused = false; });
   vi.spyOn(element, "pause").mockImplementation(() => { paused = true; });
-  return { element, setReadyState: (state: number) => { readyState = state; } };
+  return {
+    element,
+    setReadyState: (state: number) => { readyState = state; },
+    setSeeking: (state: boolean) => { seeking = state; },
+  };
 }
 
 const src = "blob:media";
@@ -55,6 +61,39 @@ describe("timeline looping", () => {
   it("wraps and preserves the extra frame time only for a nonempty project", () => {
     expect(advancePlaybackTime(9.75, 0.5, true, 10)).toBe(0.25);
     expect(advancePlaybackTime(9.75, 0.5, true, 0)).toBe(10.25);
+  });
+});
+
+describe("timeline scrubbing", () => {
+  it("lets an in-flight video seek finish, then takes only the latest position", () => {
+    const clip = videoClip();
+    const { element, setSeeking } = mockMedia("video");
+    const sync = createPlaybackSync();
+    const scrub = (at: number) => sync(element, src, clip, getClipSourceTime(clip, at), true, { scrubbing: true });
+
+    scrub(7);
+    expect(element.currentTime).toBe(4);
+    setSeeking(true);
+    scrub(8);
+    scrub(6);
+    expect(element.currentTime).toBe(4);
+
+    setSeeking(false);
+    scrub(6); // The seeked handler reads the latest position, including backward drags.
+    expect(element.currentTime).toBe(3);
+    expect(element.play).not.toHaveBeenCalled();
+  });
+
+  it("seeks to the exact release position even if the decoder is busy", () => {
+    const clip = videoClip();
+    const { element, setSeeking } = mockMedia("video", 3);
+    const sync = createPlaybackSync();
+    const sourceTime = getClipSourceTime(clip, 9.25);
+    setSeeking(true);
+    sync(element, src, clip, sourceTime, true, { scrubbing: true });
+    expect(element.currentTime).toBe(3);
+    sync(element, src, clip, sourceTime, true);
+    expect(element.currentTime).toBe(6.25);
   });
 });
 
@@ -107,7 +146,7 @@ for (const [kind, newClip] of [["audio", audioClip], ["video", videoClip]] as co
       sync(element, src, clip, sourceTime, true);
       expect(element.currentTime).toBe(0);
       setReadyState(1);
-      sync(element, src, clip, sourceTime, true, true);
+      sync(element, src, clip, sourceTime, true, { metadataLoaded: true });
       expect(element.currentTime).toBe(5);
       expect(element.play).not.toHaveBeenCalled();
       sync(element, src, clip, sourceTime, false);

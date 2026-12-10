@@ -17,16 +17,18 @@
 
   type ResizeMode = "left" | "right";
 
-  export let clip: App.Clip;
-  export let locked: boolean;
-  export let siblings: App.Clip[];
-  export let getTimelineLeft: () => number;
-  export let getDropTrack: (clip: App.Clip, x: number, y: number) => string | null;
-  export let onDropTrack: (id: string | null) => void;
+  let { clip, locked, siblings, getTimelineLeft, getDropTrack, onDropTrack }: {
+    clip: App.Clip;
+    locked: boolean;
+    siblings: App.Clip[];
+    getTimelineLeft: () => number;
+    getDropTrack: (clip: App.Clip, x: number, y: number) => string | null;
+    onDropTrack: (id: string | null) => void;
+  } = $props();
 
-  $: selectedUUID = $selected ? $selected[0] : null;
+  let selectedUUID = $derived($selected ? $selected[0] : null);
 
-  let activePointer: number | null = null;
+  let activePointer = $state<number | null>(null);
   let dragStartX = 0;
   let dragStartY = 0;
   let dragging = false;
@@ -35,11 +37,13 @@
   let resizeMode: ResizeMode | null = null;
 
 
-  let clipEl: HTMLButtonElement;
-  $: if (locked && activePointer !== null && clipEl?.hasPointerCapture(activePointer)) {
-    suppressClick = true;
-    clipEl.releasePointerCapture(activePointer);
-  }
+  let clipEl = $state<HTMLButtonElement>()!;
+  $effect.pre(() => {
+    if (locked && activePointer !== null && clipEl?.hasPointerCapture(activePointer)) {
+      suppressClick = true;
+      clipEl.releasePointerCapture(activePointer);
+    }
+  });
 
   /**
    * Distance from left of clip to mouse. Used to calculate new offset and to
@@ -53,12 +57,12 @@
    */
   let initial = { start: 0, end: 0, offset: 0, media: { duration: 0 }, x: 0 };
 
-  $: snapThreshold = Math.min(1, 8 / $scaleFactor);
+  let snapThreshold = $derived(Math.min(1, 8 / $scaleFactor));
 
-  $: clipLength = getClipDuration(clip);
+  let clipLength = $derived(getClipDuration(clip));
 
-  $: transform = `translateX(${clip.offset * $scaleFactor - $scroll}px)`;
-  $: width = `${clipLength * $scaleFactor}px`;
+  let transform = $derived(`translateX(${clip.offset * $scaleFactor - $scroll}px)`);
+  let width = $derived(`${clipLength * $scaleFactor}px`);
 
   const moveClip = (e: PointerEvent) => {
     const offsetPos = e.clientX - getTimelineLeft() - moveOffset + $scroll;
@@ -175,7 +179,7 @@
   /**
    * Gets the number of clips that partially obstruct the given clip.
    */
-  $: coverCount = (() => {
+  let coverCount = $derived.by(() => {
     const start = clip.offset;
     const end = getClipEndPos(clip);
 
@@ -191,7 +195,7 @@
 
       return (cStart > start && cStart < end) || (cEnd > start && cEnd < end);
     }).length;
-  })();
+  });
 
 
   const setInitialValues = (x: number) => {
@@ -216,7 +220,8 @@
   style:--trim-handle-width="{CLIP_TRIM_HANDLE_WIDTH}px"
   style:z-index={clip.timelineZ}
   bind:this={clipEl}
-  on:pointerdown|stopPropagation={(e) => {
+  onpointerdown={(e) => {
+    e.stopPropagation();
     if (!e.isPrimary || e.button !== 0 || activePointer !== null) return;
     suppressClick = false;
     if (locked || $pointerMode === "slice") return;
@@ -239,7 +244,7 @@
     }
     moveOffset = e.clientX - left;
   }}
-  on:pointermove={(e) => {
+  onpointermove={(e) => {
     if (locked || e.pointerId !== activePointer) return;
     if (resizeMode) resizeClip(e, resizeMode);
     else {
@@ -254,25 +259,27 @@
       if ((horizontally || movedHorizontally) && moveClip(e)) movedHorizontally = true;
     }
   }}
-  on:pointerup={(e) => {
+  onpointerup={(e) => {
     if (locked || e.pointerId !== activePointer || resizeMode || !dragging) return;
     const destination = getDropTrack(clip, e.clientX, e.clientY);
     onDropTrack(null);
     if (destination) moveClipToTrack(clip, destination);
   }}
-  on:lostpointercapture={(e) => {
+  onlostpointercapture={(e) => {
     if (e.pointerId !== activePointer) return;
     onDropTrack(null);
     activePointer = null;
     resizeMode = null;
   }}
-  on:dblclick|stopPropagation={() => {
+  ondblclick={(event) => {
+    event.stopPropagation();
     if ($pointerMode !== "select") return;
     $selected = [clip.uuid, clip.type];
     $paused = true;
     $time = clip.offset;
   }}
-  on:click|stopPropagation={(event) => {
+  onclick={(event) => {
+    event.stopPropagation();
     if (event.detail && suppressClick) return;
     if (!locked && $pointerMode === "slice") {
       const at = event.detail ? (event.clientX - getTimelineLeft() + $scroll) / $scaleFactor : $time;
@@ -291,7 +298,7 @@
     <div
       style:height="{coverCount * 0.5}rem"
       class="absolute left-0 top-full w-4 max-w-full bg-[var(--clip-edge)]"
-    />
+    ></div>
   {/if}
 </button>
 

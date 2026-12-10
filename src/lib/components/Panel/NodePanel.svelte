@@ -8,14 +8,13 @@
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
   import { updateTimelineClip } from "$lib/timeline-edits";
 
+  let { current }: { current: App.Clip } = $props();
 
-  export let current: App.Clip;
-
-  let selectedId: string | null = null;
-  let nextKind: EffectKind = "fade-in";
-  $: effects = current.effects ?? [];
-  $: active = effects.find((effect) => effect.id === selectedId);
-  $: progress = clipProgress(current, $time);
+  let selectedId = $state<string | null>(null);
+  let nextKind = $state<EffectKind>("fade-in");
+  let effects = $derived(current.effects ?? []);
+  let active = $derived(effects.find((effect) => effect.id === selectedId));
+  let progress = $derived(clipProgress(current, $time));
 
   function selectEffect(id: string | null) {
     selectedId = id;
@@ -60,11 +59,12 @@
 <section class="flex min-h-0 flex-col border-t border-[var(--line)]" aria-label="Clip effects">
   <div class="editor-bar flex flex-wrap items-center gap-2 px-2 py-1">
     <h2 class="editor-label min-w-0 flex-1 truncate" title={current.media.title}>{current.type} FX · {current.media.title}</h2>
-    <button class="editor-control shrink-0 px-2 py-0.5" type="button" on:click={() => {
+    <button class="editor-control shrink-0 px-2 py-0.5" type="button" onclick={() => {
       $paused = true;
       updateScrubberAndScroll(current.offset);
     }}>Cue clip</button>
-    <form class="flex shrink-0 gap-1" on:submit|preventDefault={() => {
+    <form class="flex shrink-0 gap-1" onsubmit={(event) => {
+      event.preventDefault();
       const effect = createEffect(nextKind);
       if (save((effects) => [...effects, effect])) selectEffect(effect.id);
     }}>
@@ -82,7 +82,7 @@
       <span class="editor-label">Source</span>
       {#each effects as effect, i (effect.id)}
         <span class="text-[var(--muted)]" aria-hidden="true">→</span>
-        <button class="editor-control px-1.5 py-0.5" class:bypassed={!effect.enabled} type="button" aria-pressed={selectedId === effect.id} on:click={() => selectEffect(effect.id)}>{i + 1} {effectLabels[effect.kind]}</button>
+        <button class="editor-control px-1.5 py-0.5" class:bypassed={!effect.enabled} type="button" aria-pressed={selectedId === effect.id} onclick={() => selectEffect(effect.id)}>{i + 1} {effectLabels[effect.kind]}</button>
       {/each}
       <span class="text-[var(--muted)]" aria-hidden="true">→</span>
       <span class="editor-label">Output</span>
@@ -93,17 +93,16 @@
       <div class="mt-2 border border-[var(--line)] p-2">
         <div class="mb-2 flex flex-wrap items-center gap-1">
           <h3 class="mr-auto">{effectLabels[active.kind]}</h3>
-          <button class="editor-control px-1.5" type="button" disabled={index === 0} aria-label="Move filter earlier" on:click={() => move(active.id, -1)}>←</button>
-          <button class="editor-control px-1.5" type="button" disabled={index === effects.length - 1} aria-label="Move filter later" on:click={() => move(active.id, 1)}>→</button>
-          <button class="editor-control px-1.5" type="button" aria-pressed={!active.enabled} on:click={() => edit(active.id, { enabled: !active.enabled })}>Bypass</button>
-          <button class="editor-control px-1.5" type="button" on:click={() => {
-            if (save((effects) => effects.filter(({ id }) => id !== active.id))) {
-              selectEffect(effects[index + 1]?.id ?? effects[index - 1]?.id ?? null);
-            }
+          <button class="editor-control px-1.5" type="button" disabled={index === 0} aria-label="Move filter earlier" onclick={() => move(active.id, -1)}>←</button>
+          <button class="editor-control px-1.5" type="button" disabled={index === effects.length - 1} aria-label="Move filter later" onclick={() => move(active.id, 1)}>→</button>
+          <button class="editor-control px-1.5" type="button" aria-pressed={!active.enabled} onclick={() => edit(active.id, { enabled: !active.enabled })}>Bypass</button>
+          <button class="editor-control px-1.5" type="button" onclick={() => {
+            const next = effects[index + 1]?.id ?? effects[index - 1]?.id ?? null;
+            if (save((effects) => effects.filter(({ id }) => id !== active.id))) selectEffect(next);
           }}>Remove filter</button>
         </div>
         {#key active.id}
-          <AutomationCurve points={active.points} progress={effectProgress(active, progress)} on:change={(event) => edit(active.id, { points: event.detail })} />
+          <AutomationCurve points={active.points} progress={effectProgress(active, progress)} onchange={(points) => edit(active.id, { points })} />
         {/key}
       </div>
     {:else}

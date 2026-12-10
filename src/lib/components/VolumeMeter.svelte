@@ -1,4 +1,4 @@
-<script lang="ts" context="module">
+<script lang="ts" module>
   let leftChannelAnalyzer: AnalyserNode;
   let rightChannelAnalyzer: AnalyserNode;
 
@@ -9,8 +9,8 @@
   import { aCtx, paused, volumeMultiplier } from "$lib/stores";
   import { onMount } from "svelte";
 
-  let lChannelLoudness = 0;
-  let rChannelLoudness = 0;
+  let lChannelLoudness = $state(0);
+  let rChannelLoudness = $state(0);
 
   let lChannelDataArr = new Uint8Array(0);
   let rChannelDataArr = new Uint8Array(0);
@@ -26,40 +26,29 @@
     rChannelDataArr = new Uint8Array(rightChannelAnalyzer.frequencyBinCount);
 
     return () => {
-      cancelAnimationFrame(animationRequestId);
       leftChannelAnalyzer.disconnect();
       rightChannelAnalyzer.disconnect();
     };
   });
 
-  let animationRequestId = 0;
-
-  const draw = () => {
-    if ($paused) return;
-    leftChannelAnalyzer.getByteFrequencyData(lChannelDataArr);
-    rightChannelAnalyzer.getByteFrequencyData(rChannelDataArr);
-    lChannelLoudness =
-      lChannelDataArr.reduce((acc, curr) => acc + curr, 0) /
-      lChannelDataArr.length;
-    rChannelLoudness =
-      rChannelDataArr.reduce((acc, curr) => acc + curr, 0) /
-      rChannelDataArr.length;
-
-    lChannelLoudness *= $volumeMultiplier;
-    rChannelLoudness *= $volumeMultiplier;
-
-    requestAnimationFrame(draw);
-  };
-
-  $: if ($paused) {
-    lChannelLoudness = 0;
-    rChannelLoudness = 0;
-    cancelAnimationFrame(animationRequestId);
+  function loudness(analyzer: AnalyserNode, data: Uint8Array<ArrayBuffer>) {
+    analyzer.getByteFrequencyData(data);
+    return data.reduce((sum, value) => sum + value, 0) / data.length * $volumeMultiplier;
   }
 
-  $: if (!$paused) {
-    animationRequestId = requestAnimationFrame(draw);
-  }
+  $effect(() => {
+    if ($paused) {
+      lChannelLoudness = rChannelLoudness = 0;
+      return;
+    }
+
+    let frame = requestAnimationFrame(function draw() {
+      lChannelLoudness = loudness(leftChannelAnalyzer, lChannelDataArr);
+      rChannelLoudness = loudness(rightChannelAnalyzer, rChannelDataArr);
+      frame = requestAnimationFrame(draw);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 </script>
 
 <div class="editor-frame flex flex-col overflow-hidden">

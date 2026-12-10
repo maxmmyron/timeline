@@ -1,11 +1,13 @@
 <script lang="ts">
   import { aCtx, paused, safeRes } from "$lib/stores";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
+  import { on } from "svelte/events";
   import "../app.pcss";
 
-  let light = false;
-  let workspace: HTMLElement;
-  let timelineHeight: number | undefined;
+  const { children }: { children: Snippet } = $props();
+  let light = $state(false);
+  let workspace = $state<HTMLElement>();
+  let timelineHeight = $state<number>();
 
   function resizeTimeline(event: KeyboardEvent) {
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
@@ -39,6 +41,7 @@
   onMount(() => {
     light = document.documentElement.dataset.theme === "light";
     $aCtx = new AudioContext();
+    return on(window, "wheel", resizeTimelineWithWheel, { capture: true, passive: false });
   });
 
   function toggleTheme() {
@@ -57,7 +60,7 @@
   <title>Timeline · Editing workspace</title>
 </svelte:head>
 
-<svelte:window on:keydown|capture={resizeTimeline} on:wheel|capture|nonpassive={resizeTimelineWithWheel} />
+<svelte:window onkeydowncapture={resizeTimeline} />
 
 <div class="flex min-h-dvh flex-col lg:h-dvh">
   <header class="editor-bar flex items-center justify-between gap-3 px-2 sm:px-3">
@@ -68,7 +71,7 @@
     </div>
     <div class="flex shrink-0 items-center gap-3">
       <span class="hidden text-[var(--muted)] sm:inline">OUT <span class="text-[var(--ink)]">{$safeRes[0]}×{$safeRes[1]}</span></span>
-      <button type="button" class="editor-control px-2 py-0.5" aria-label="Light theme" aria-pressed={light} on:click={toggleTheme}>
+      <button type="button" class="editor-control px-2 py-0.5" aria-label="Light theme" aria-pressed={light} onclick={toggleTheme}>
         {light ? "Light" : "Dark"}
       </button>
     </div>
@@ -76,7 +79,7 @@
 
   <main class="workspace grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)_minmax(17rem,1.3fr)]" bind:this={workspace} style:--timeline-height={timelineHeight === undefined ? null : `${timelineHeight}px`}>
     {#if $aCtx}
-      <slot />
+      {@render children()}
     {:else}
       <p class="editor-label col-span-full row-span-full grid place-items-center">Starting workspace…</p>
     {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { openTransformAutomation, paused, recordTransformDrags, time } from "$lib/stores";
   import { editTransform, type TransformChannel, type VisualClip } from "$lib/transform-automation";
   import { lerpAutomation } from "$lib/utils";
@@ -10,8 +10,8 @@
   import { claimAutomationKey, releaseAutomationKey } from "$lib/editor-shortcuts";
   import { updateTimelineClip } from "$lib/timeline-edits";
 
-  export let clip: VisualClip;
-  const id = clip.uuid;
+  let { clip }: { clip: VisualClip } = $props();
+  const id = untrack(() => clip.uuid);
   const channels = {
     x: { label: "X", units: " px", step: 1 },
     y: { label: "Y", units: " px", step: 1 },
@@ -24,16 +24,16 @@
     { label: "Scale", axes: ["scaleX", "scaleY"], color: "var(--audio)" },
     { label: "Rotation", axes: ["rotation"], color: "var(--rotation)" },
   ] as const;
-  let active: TransformChannel | null = null;
-  let linkedPosition = false;
+  let active = $state<TransformChannel | null>(null);
+  let linkedPosition = $state(false);
 
-  $: group = groups.find(({ axes }) => active && (axes as readonly TransformChannel[]).includes(active));
-  $: track = active && clip.transform[active];
-  $: elapsed = $time - clip.offset;
-  $: progress = track ? Math.max(0, Math.min(1, (elapsed - track.offset) / Math.max(0.001, track.duration))) : 0;
-  $: sample = track ? lerpAutomation(track, clip.offset, $time) : 0;
-  $: withinClip = getClipSourceTime(clip, $time) !== null;
-  $: range = track ? axisRange(track) : [0, 1];
+  let group = $derived(groups.find(({ axes }) => active && (axes as readonly TransformChannel[]).includes(active)));
+  let track = $derived(active && clip.transform[active]);
+  let elapsed = $derived($time - clip.offset);
+  let progress = $derived(track ? Math.max(0, Math.min(1, (elapsed - track.offset) / Math.max(0.001, track.duration))) : 0);
+  let sample = $derived(track ? lerpAutomation(track, clip.offset, $time) : 0);
+  let withinClip = $derived(getClipSourceTime(clip, $time) !== null);
+  let range = $derived(track ? axisRange(track) : [0, 1]);
 
   function axisRange(track: App.Automation) {
     const defaults = track.type === "scale" ? [0, 2] : track.type === "rotation" ? [-180, 180] : [-240, 240];
@@ -110,16 +110,16 @@
         <div class="flex items-center gap-0.5">
           <label class="flex items-center gap-1 text-[var(--muted)]" title={`${row.label} ${entry.label}${entry.units}`}>
             {entry.label}
-            <input class="editor-control h-6 w-14 px-1 text-right tabular-nums" type="number" step={entry.step} value={Number(lerpAutomation(automation, clip.offset, $time).toFixed(3))} on:focus={() => ($paused = true)} on:change={(event) => enterValue(channel, event.currentTarget)} />
+            <input class="editor-control h-6 w-14 px-1 text-right tabular-nums" type="number" step={entry.step} value={Number(lerpAutomation(automation, clip.offset, $time).toFixed(3))} onfocus={() => ($paused = true)} onchange={(event) => enterValue(channel, event.currentTarget)} />
           </label>
-          <button type="button" class="key-toggle grid h-5 w-5 place-items-center rounded-sm" class:has-keys={automation.curves.length > 0} aria-label={`Edit ${row.label} ${entry.label} automation`} aria-pressed={active === channel} on:click={() => open(active === channel ? null : channel)}>
+          <button type="button" class="key-toggle grid h-5 w-5 place-items-center rounded-sm" class:has-keys={automation.curves.length > 0} aria-label={`Edit ${row.label} ${entry.label} automation`} aria-pressed={active === channel} onclick={() => open(active === channel ? null : channel)}>
             <span class="h-2 w-2 rotate-45 border border-current" aria-hidden="true"></span>
           </button>
         </div>
       {/each}
       {#if row.label !== "Rotation"}
         {@const linked = row.label === "Scale" ? clip.lockAspectRatio ?? true : linkedPosition}
-        <button type="button" class="editor-control h-6 w-6 p-1" aria-pressed={linked} aria-label={`Link ${row.label.toLowerCase()}`} on:click={() => {
+        <button type="button" class="editor-control h-6 w-6 p-1" aria-pressed={linked} aria-label={`Link ${row.label.toLowerCase()}`} onclick={() => {
           if (row.label === "Scale") update((item) => ({ ...item, lockAspectRatio: !linked }));
           else linkedPosition = !linkedPosition;
         }}><Icon name={linked ? "Link" : "Unlink"} color="currentColor" /></button>
@@ -132,22 +132,22 @@
     <div class="automation-card grid gap-1.5 border border-[var(--line)] p-2" style:--channel={group.color}>
       <div class="flex flex-wrap items-center gap-1.5">
         <h4 class="mr-auto text-[var(--channel)]">{group.label} · {channels[channel].label}</h4>
-        <button type="button" class="editor-control px-1.5" title="Write transform keys when dragging in Preview while this editor is open" aria-pressed={$recordTransformDrags} on:click={() => ($recordTransformDrags = !$recordTransformDrags)}>Key drags</button>
-        <button type="button" class="editor-control px-1.5" aria-label="Close transform automation" on:click={() => open(null)}>×</button>
+        <button type="button" class="editor-control px-1.5" title="Write transform keys when dragging in Preview while this editor is open" aria-pressed={$recordTransformDrags} onclick={() => ($recordTransformDrags = !$recordTransformDrags)}>Key drags</button>
+        <button type="button" class="editor-control px-1.5" aria-label="Close transform automation" onclick={() => open(null)}>×</button>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]">
-        <label>Start <input class="editor-control w-14 px-1" type="number" step="0.1" value={track.offset} on:change={(event) => {
+        <label>Start <input class="editor-control w-14 px-1" type="number" step="0.1" value={track.offset} onchange={(event) => {
           const offset = event.currentTarget.valueAsNumber;
           if (Number.isFinite(offset)) updateTrack(channel, (track) => ({ ...track, offset }));
         }} /> s</label>
-        <label>Span <input class="editor-control w-14 px-1" type="number" min="0.001" step="0.1" value={track.duration} on:change={(event) => {
+        <label>Span <input class="editor-control w-14 px-1" type="number" min="0.001" step="0.1" value={track.duration} onchange={(event) => {
           const duration = event.currentTarget.valueAsNumber;
           if (Number.isFinite(duration) && duration > 0) updateTrack(channel, (track) => ({ ...track, duration }));
         }} /> s</label>
-        <button type="button" class="editor-control px-1.5 disabled:opacity-50" disabled={!withinClip} title="Add playhead key (K)" on:click={keyPlayhead}>+ Playhead key</button>
+        <button type="button" class="editor-control px-1.5 disabled:opacity-50" disabled={!withinClip} title="Add playhead key (K)" onclick={keyPlayhead}>+ Playhead key</button>
       </div>
       {#key channel}
-        <AutomationCurve name={`${group.label} ${channels[channel].label} automation`} color={group.color} points={track.curves.map(([x, y]) => ({ x, y }))} {progress} min={range[0]} max={range[1]} value={sample} valueFactor={1} unitLabel={channels[channel].units} smooth={false} lockEnds={false} on:change={(event) => editPoints(channel, event.detail)} />
+        <AutomationCurve name={`${group.label} ${channels[channel].label} automation`} color={group.color} points={track.curves.map(([x, y]) => ({ x, y }))} {progress} min={range[0]} max={range[1]} value={sample} valueFactor={1} unitLabel={channels[channel].units} smooth={false} lockEnds={false} onchange={(points) => editPoints(channel, points)} />
       {/key}
     </div>
   {/if}

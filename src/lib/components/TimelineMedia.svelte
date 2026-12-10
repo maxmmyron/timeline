@@ -1,41 +1,56 @@
 <script lang="ts">
-  import { aCtx, paused, time, volumeMultiplier } from "$lib/stores";
+  import { aCtx, paused, scrubbing, time, volumeMultiplier } from "$lib/stores";
   import { rightChannelAnalyzer, leftChannelAnalyzer } from "$lib/components/VolumeMeter.svelte";
   import { createPlaybackSync } from "$lib/playback";
   import { createAudioEffects, videoFilter } from "$lib/effects";
   import { sampleClipFrame } from "$lib/clip-frame";
   import { getMediaSource } from "$lib/loader";
-  import { afterUpdate, onMount } from "svelte";
+  import { onMount } from "svelte";
 
-  export let clip: App.Clip;
-  export let layer: number;
-  export let locked: boolean;
-
-  let element: HTMLMediaElement | undefined;
-  let gainNode: GainNode | undefined;
-  let panNode: StereoPannerNode | undefined;
-  let audioEffects: ReturnType<typeof createAudioEffects> | undefined;
+  const { clip, layer, locked }: { clip: App.Clip; layer: number; locked: boolean } = $props();
+  let element = $state<HTMLMediaElement>();
+  let audio = $state.raw<{ gain: GainNode; pan: StereoPannerNode; chain: ReturnType<typeof createAudioEffects> }>();
 
   const sync = createPlaybackSync();
-  $: src = getMediaSource(clip.media);
-  $: sample = sampleClipFrame(clip, $time, $volumeMultiplier);
-  $: sourceTime = sample?.sourceTime ?? null;
-  $: visible = !!src && sourceTime !== null;
-  $: effects = sample?.effects ?? [];
-  $: filter = clip.type === "audio" ? undefined : videoFilter(effects, clip.uuid);
-  $: audioEffects?.update(effects);
+  const src = $derived(getMediaSource(clip.media));
+  const sample = $derived(sampleClipFrame(clip, $time, $volumeMultiplier));
+  const sourceTime = $derived(sample?.sourceTime ?? null);
+  const effects = $derived(sample?.effects ?? []);
+  const visual = $derived.by(() => {
+    if (clip.type === "audio") return;
+    const [width, height] = clip.media.dimensions;
+    const filter = videoFilter(effects, clip.uuid);
+    const transform = sample?.kind === "visual"
+      ? `translate(-50%, -50%) translate(${sample.x}px, ${sample.y}px) rotate(${sample.rotation}deg) scale(${sample.scaleX}, ${sample.scaleY})`
+      : "";
+    return {
+      class: ["absolute top-1/2 left-1/2 max-w-none select-none", { "cursor-move": !locked, hidden: !src || sourceTime === null }],
+      "data-preview-clip": clip.uuid,
+      draggable: false,
+      src,
+      title: clip.uuid,
+      style: `width:${width}px; height:${height}px; z-index:${layer}; filter:${filter ?? ""}; transform:${transform}`,
+    };
+  });
 
-  afterUpdate(() => sync(element, src, clip, sourceTime, $paused));
-  const onMetadata = () => sync(element, src, clip, sourceTime, $paused, true);
-
-  $: if (sample?.kind === "audio" && gainNode && panNode) {
-    gainNode.gain.value = sample.gain;
-    panNode.pan.value = sample.pan;
+  function syncMedia(metadataLoaded = false) {
+    sync(element, src, clip, sourceTime, $paused, { metadataLoaded, scrubbing: clip.type === "video" && $scrubbing });
   }
-  $: transform = sample?.kind === "visual"
-    ? `translate(-50%, -50%) translate(${sample.x}px, ${sample.y}px) rotate(${sample.rotation}deg) scale(${sample.scaleX}, ${sample.scaleY})`
-    : undefined;
 
+  $effect(() => syncMedia());
+  const onMetadata = () => syncMedia(true);
+  const onSeeked = () => {
+    if ($paused && $scrubbing) syncMedia();
+  };
+
+  $effect(() => {
+    if (!audio) return;
+    audio.chain.update(effects);
+    if (sample?.kind === "audio") {
+      audio.gain.gain.value = sample.gain;
+      audio.pan.pan.value = sample.pan;
+    }
+  });
 
   onMount(() => {
     const media = element;
@@ -44,17 +59,17 @@
 
     const context = $aCtx;
     const source = context.createMediaElementSource(media);
-    const gain = gainNode = context.createGain();
-    const pan = panNode = context.createStereoPanner();
+    const gain = context.createGain();
+    const pan = context.createStereoPanner();
     const splitter = context.createChannelSplitter(2);
 
-    const chain = audioEffects = createAudioEffects(context, source, gain);
-    chain.update(effects);
+    const chain = createAudioEffects(context, source, gain);
     gain.connect(pan);
     pan.connect(splitter);
     splitter.connect(leftChannelAnalyzer, 0);
     splitter.connect(rightChannelAnalyzer, 1);
     pan.connect(context.destination);
+    audio = { chain, gain, pan };
 
     return () => {
       media.pause();
@@ -82,42 +97,11 @@
 {/if}
 
 {#if clip.type === "video"}
-  <video
-    class="absolute top-1/2 left-1/2 max-w-none select-none"
-    class:cursor-move={!locked}
-    data-preview-clip={clip.uuid}
-    draggable="false"
-    {src}
-    title={clip.uuid}
-    bind:this={element}
-    on:loadedmetadata={onMetadata}
-    style:width="{clip.media.dimensions[0]}px"
-    style:height="{clip.media.dimensions[1]}px"
-    style:filter
-    style:transform
-    style:z-index={layer}
-    class:hidden={!visible}
-    preload="auto"
-    muted
-  >
+  <video {...visual} bind:this={element} onloadedmetadata={onMetadata} onseeked={onSeeked} preload="auto" muted>
     <track kind="captions" />
   </video>
 {:else if clip.type === "image"}
-  <img
-    class="absolute top-1/2 left-1/2 max-w-none select-none"
-    class:cursor-move={!locked}
-    data-preview-clip={clip.uuid}
-    draggable="false"
-    {src}
-    title={clip.uuid}
-    alt=""
-    style:width="{clip.media.dimensions[0]}px"
-    style:height="{clip.media.dimensions[1]}px"
-    style:filter
-    style:transform
-    style:z-index={layer}
-    class:hidden={!visible}
-  />
-{:else if clip.type === "audio"}
-  <audio class="hidden" {src} title={clip.uuid} bind:this={element} on:loadedmetadata={onMetadata} preload="metadata" />
+  <img {...visual} alt="" />
+{:else}
+  <audio class="hidden" {src} title={clip.uuid} bind:this={element} onloadedmetadata={onMetadata} preload="metadata"></audio>
 {/if}

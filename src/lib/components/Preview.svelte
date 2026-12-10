@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { on } from "svelte/events";
   import { openTransformAutomation, paused, recordTransformDrags, safeRes, selected, time, timelineTracks, videoClips } from "$lib/stores";
   import { getClipSourceTime } from "$lib/clip-timing";
   import { angleDelta, boxCenter, clipBounds, cornerPoint, moveBox, pointerAngle, resizeBox, rotatedBounds, type Box, type Corner, type Guide } from "$lib/preview-transform";
@@ -11,13 +12,14 @@
 
   const corners = ["nw", "ne", "sw", "se"] as const;
   const cornerNames = { nw: "top left", ne: "top right", sw: "bottom left", se: "bottom right" };
-  let containerWidth = 0;
-  let containerHeight = 0;
-  let stage: HTMLDivElement;
-  let camera: PreviewCamera = { x: 0, y: 0, zoom: 1 };
-  let guides: Guide[] = [];
+  let containerWidth = $state(0);
+  let containerHeight = $state(0);
+  let stage = $state<HTMLDivElement>()!;
+  let camera = $state.raw<PreviewCamera>({ x: 0, y: 0, zoom: 1 });
+  let guides = $state.raw<Guide[]>([]);
   type TransformEdit = { time: number; box: Box; sample: ReturnType<typeof sampleTransform>; record: boolean };
-  let drag: {
+  // Only drag start and end are reactive; the captured clip and its channels stay plain.
+  let drag = $state.raw<{
     pointer: number;
     target: VisualClip;
     corner?: Corner;
@@ -27,27 +29,29 @@
     y: number;
     started?: TransformEdit;
     resizeDelta?: { x: number; y: number };
-  } | null = null;
+  } | null>(null);
 
-  $: [width, height] = $safeRes;
-  $: viewportSize = { width: containerWidth, height: containerHeight };
-  $: fitScale = width > 0 && height > 0 ? Math.min(containerWidth / width, containerHeight / height) / 1.5 : 0;
-  $: fittedFrame = { width: width * fitScale, height: height * fitScale };
-  $: view = clampPreviewPan(camera, viewportSize, fittedFrame);
-  $: scale = fitScale * view.zoom;
-  $: visibleClips = clipsOnEnabledTracks($videoClips, $timelineTracks);
-  $: active = visibleClips.find((clip) => clip.uuid === $selected?.[0] && !isTrackLocked($timelineTracks, clip.trackId) && getClipSourceTime(clip, $time) !== null);
-  $: transformSample = active && sampleTransform(active, $time);
-  $: bounds = active && transformSample && clipBounds(active.media.dimensions, transformSample, width, height);
+  let [width, height] = $derived($safeRes);
+  let viewportSize = $derived({ width: containerWidth, height: containerHeight });
+  let fitScale = $derived(width > 0 && height > 0 ? Math.min(containerWidth / width, containerHeight / height) / 1.5 : 0);
+  let fittedFrame = $derived({ width: width * fitScale, height: height * fitScale });
+  let view = $derived(clampPreviewPan(camera, viewportSize, fittedFrame));
+  let scale = $derived(fitScale * view.zoom);
+  let visibleClips = $derived(clipsOnEnabledTracks($videoClips, $timelineTracks));
+  let active = $derived(visibleClips.find((clip) => clip.uuid === $selected?.[0] && !isTrackLocked($timelineTracks, clip.trackId) && getClipSourceTime(clip, $time) !== null));
+  let transformSample = $derived(active && sampleTransform(active, $time));
+  let bounds = $derived(active && transformSample && clipBounds(active.media.dimensions, transformSample, width, height));
 
-  $: recording = active && shouldRecordTransform(active.uuid, $openTransformAutomation, $recordTransformDrags);
-  $: aspectLocked = active?.lockAspectRatio ?? true;
-  $: if (drag && (drag.target.uuid !== $selected?.[0] || isTrackLocked($timelineTracks, drag.target.trackId) || !visibleClips.some((clip) => clip.uuid === drag?.target.uuid))) {
-    const { pointer } = drag;
+  let recording = $derived(active && shouldRecordTransform(active.uuid, $openTransformAutomation, $recordTransformDrags));
+  let aspectLocked = $derived(active?.lockAspectRatio ?? true);
+  $effect.pre(() => {
+    if (!drag) return;
+    const { pointer, target: { uuid, trackId } } = drag;
+    if (uuid === $selected?.[0] && !isTrackLocked($timelineTracks, trackId) && visibleClips.some((clip) => clip.uuid === uuid)) return;
     drag = null;
     guides = [];
     if (stage?.hasPointerCapture(pointer)) stage.releasePointerCapture(pointer);
-  }
+  });
 
   function onWheel(event: WheelEvent) {
     if (scale <= 0) return;
@@ -188,24 +192,25 @@
   }
 </script>
 
-<svelte:window on:keydown|capture={onResizeModifier} on:keyup|capture={onResizeModifier} />
+<svelte:window onkeydowncapture={onResizeModifier} onkeyupcapture={onResizeModifier} />
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions (Preview pointer surface) -->
 <div
   class="monitor-grid relative flex h-full w-full items-center justify-center overflow-hidden"
   bind:clientHeight={containerHeight}
   bind:clientWidth={containerWidth}
-  on:wheel|nonpassive={onWheel}
-  on:pointerdown={startDrag}
+  {@attach (node) => on(node, "wheel", onWheel, { passive: false })}
+  onpointerdown={startDrag}
 >
+  <!-- svelte-ignore a11y_no_static_element_interactions (Pointer capture surface for the transform handles) -->
   <div
     class="relative shrink-0 touch-none bg-black ring-1 ring-[var(--line-strong)]"
     style:width="{width * scale}px"
     style:height="{height * scale}px"
     style:transform="translate({view.x}px, {view.y}px)"
     bind:this={stage}
-    on:pointermove={moveDrag}
-    on:lostpointercapture={endDrag}
+    onpointermove={moveDrag}
+    onlostpointercapture={endDrag}
   >
     <div class="absolute inset-0 overflow-hidden">
       {#if !visibleClips.length}
@@ -234,17 +239,17 @@
       <div class="pointer-events-none absolute z-20 border border-[var(--accent)]" style:left="{bounds.x * scale}px" style:top="{bounds.y * scale}px" style:width="{bounds.width * scale}px" style:height="{bounds.height * scale}px" style:transform="rotate({rotation}deg)">
         <span class="absolute left-1/2 top-0 h-6 w-px -translate-y-full bg-[var(--accent)]" aria-hidden="true"></span>
         <span class="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--accent)]" aria-hidden="true"></span>
-        <button type="button" data-rotate class="rotation-handle pointer-events-auto absolute -top-6 left-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--accent)] bg-[var(--inset)] text-[var(--accent)]" aria-label="Rotate clip" title="Rotate clip · Shift for 15° steps" on:keydown={rotateWithKeys}>
+        <button type="button" data-rotate class="rotation-handle pointer-events-auto absolute -top-6 left-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--accent)] bg-[var(--inset)] text-[var(--accent)]" aria-label="Rotate clip" title="Rotate clip · Shift for 15° steps" onkeydown={rotateWithKeys}>
           <span class="block" style:transform="rotate({-rotation}deg)" aria-hidden="true">↻</span>
         </button>
-        <button type="button" data-aspect-lock class="editor-control pointer-events-auto absolute -top-2.5 left-full ml-2 grid h-5 w-5 place-items-center p-0.5" style:transform="rotate({-rotation}deg)" aria-label="Lock aspect ratio" aria-pressed={aspectLocked} title={aspectLocked ? "Unlock aspect ratio" : "Lock aspect ratio"} on:click={() => {
+        <button type="button" data-aspect-lock class="editor-control pointer-events-auto absolute -top-2.5 left-full ml-2 grid h-5 w-5 place-items-center p-0.5" style:transform="rotate({-rotation}deg)" aria-label="Lock aspect ratio" aria-pressed={aspectLocked} title={aspectLocked ? "Unlock aspect ratio" : "Lock aspect ratio"} onclick={() => {
           if (active) updateTimelineClip(active, (current) => ({ ...current, lockAspectRatio: !aspectLocked }));
         }}>
           <Icon name={aspectLocked ? "Link" : "Unlink"} color="currentColor" />
         </button>
         {#each corners as corner}
           {@const point = cornerPoint({ ...bounds, x: 0, y: 0 }, corner)}
-          <button type="button" data-corner={corner} class="preview-handle pointer-events-auto absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2" style:left="{point.x * scale}px" style:top="{point.y * scale}px" aria-label={`Resize from ${cornerNames[corner]}`} title="Resize · Shift: from center · Ctrl: lock aspect ratio" on:keydown={(event) => resizeWithKeys(event, corner)}></button>
+          <button type="button" data-corner={corner} class="preview-handle pointer-events-auto absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2" style:left="{point.x * scale}px" style:top="{point.y * scale}px" aria-label={`Resize from ${cornerNames[corner]}`} title="Resize · Shift: from center · Ctrl: lock aspect ratio" onkeydown={(event) => resizeWithKeys(event, corner)}></button>
         {/each}
       </div>
     {/if}

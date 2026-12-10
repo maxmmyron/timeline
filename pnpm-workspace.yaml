@@ -1,4 +1,3 @@
 resolutionMode: highest
 allowBuilds:
   esbuild: true
-  svelte-preprocess: true

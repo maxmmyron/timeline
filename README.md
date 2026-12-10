@@ -71,8 +71,9 @@ still take longer. Keep the Export panel open; you can cancel at any point.
 ### Firefox integration tests
 
 With Firefox and Node.js 22+ installed, run `npm run test:firefox` for the full
-browser suite, or `npm run test:firefox:preview` and `npm run test:firefox:export`
-for individual suites. Set `FIREFOX_BIN` if Firefox is not on your `PATH`.
+browser suite, `npm run test:firefox:smoke` for the editor route, or
+`npm run test:firefox:preview` and `npm run test:firefox:export` for the
+individual fixture suites. Set `FIREFOX_BIN` if Firefox is not on your `PATH`.
 
 The tests generate their own media locally. They compare preview screenshots to
 reference pixels and decoded export frames to preview screenshots, with a larger

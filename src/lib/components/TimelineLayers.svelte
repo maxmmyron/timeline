@@ -3,7 +3,7 @@
   import { clipsInRenderOrder, isTrackLocked } from "$lib/timeline-tracks";
   import TimelineMedia from "./TimelineMedia.svelte";
 
-  $: layers = clipsInRenderOrder([...$videoClips, ...$audioClips], $timelineTracks);
+  const layers = $derived(clipsInRenderOrder([...$videoClips, ...$audioClips], $timelineTracks));
 </script>
 
 {#each layers as clip, layer (clip.uuid)}

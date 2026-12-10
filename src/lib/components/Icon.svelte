@@ -1,5 +1,5 @@
 <script lang="ts">
-  let icons: Record<App.Icon, string> = {
+  const icons: Record<App.Icon, string> = {
     Automation: `<path d="M10.8839 4.94454L15.0555 9.11612C15.5436 9.60427 15.5436 10.3957 15.0555 10.8839L10.8839 15.0555C10.3957 15.5436 9.60427 15.5436 9.11612 15.0555L4.94454 10.8839C4.45639 10.3957 4.45639 9.60427 4.94454 9.11612L9.11612 4.94454C9.60427 4.45639 10.3957 4.45639 10.8839 4.94454Z" stroke="currentColor" stroke-width="1.5"/>`,
     BeginningSkip: `<path d="M10.084 2.37404C10.3584 1.96242 11 2.15668 11 2.65139L11 17.3486C11 17.8433 10.3584 18.0376 10.084 17.626L5.3698 10.5547C5.14587 10.2188 5.14587 9.7812 5.3698 9.4453L10.084 2.37404Z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>
 <rect x="4" y="18" width="2" height="16" rx="0.5" transform="rotate(-180 4 18)" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>
@@ -61,9 +61,7 @@
 <path d="M18 18L14 14" stroke="currentColor" stroke-width="1.5"/>`,
   };
 
-  export let name: App.Icon;
-
-  export let color: string;
+  const { name, color }: { name: App.Icon; color: string } = $props();
 </script>
 
 <svg

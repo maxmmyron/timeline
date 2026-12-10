@@ -19,6 +19,7 @@ export const scaleFactor = derived(scale, $scale => 100 * $scale);
 export const timelineWidth = writable(0);
 
 export const time = writable(0);
+export const scrubbing = writable(false);
 export const openTransformAutomation = writable<string | null>(null);
 export const recordTransformDrags = writable(true);
 

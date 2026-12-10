@@ -13,19 +13,21 @@
   import Panel from "$lib/components/Panel/Panel.svelte";
   import ExportPanel from "$lib/components/Panel/ExportPanel.svelte";
 
-  $: if ($aCtx) {
-    void ($paused ? $aCtx.suspend() : $aCtx.resume()).catch(() => {});
-  }
+  $effect(() => {
+    if ($aCtx) void ($paused ? $aCtx.suspend() : $aCtx.resume()).catch(() => {});
+  });
 
   onMount(() => requestAnimationFrame(frame));
 
-  let currentPanel: string;
-  $: inspectedClip = $selected
-    ? ($selected[1] === "audio" ? $audioClips : $videoClips).find((clip) => clip.uuid === $selected?.[0])
-    : undefined;
+  let currentPanel = $state("Preview");
+  const inspectedClip = $derived.by(() => {
+    if (!$selected) return;
+    const [uuid, type] = $selected;
+    return (type === "audio" ? $audioClips : $videoClips).find((clip) => clip.uuid === uuid);
+  });
 </script>
 
-<svelte:window on:keydown={deleteSelectedClip} on:keydown|capture={(event) => {
+<svelte:window onkeydown={deleteSelectedClip} onkeydowncapture={(event) => {
   if (event.key === "Escape" && !event.isComposing && !(event.target instanceof Element && event.target.closest("dialog[open]"))) $selected = null;
 }} />
 

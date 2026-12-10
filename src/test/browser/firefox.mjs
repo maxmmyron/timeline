@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createServer } from "vite";
 
 const suite = process.argv[2] ?? "all";
-if (!["all", "preview", "export"].includes(suite)) throw new Error(`Unknown Firefox suite: ${suite}`);
+if (!["all", "preview", "export", "smoke"].includes(suite)) throw new Error(`Unknown Firefox suite: ${suite}`);
 if (typeof WebSocket === "undefined") throw new Error("Firefox integration tests require Node.js 22 or newer.");
 
 const fixturePath = "/__timeline_firefox_test";
@@ -85,15 +85,19 @@ try {
   const { contexts } = await send("browsingContext.getTree", {});
   const context = contexts[0].context;
   await send("browsingContext.setViewport", { context, viewport: { width: 800, height: 600 }, devicePixelRatio: 1 });
-  await send("browsingContext.navigate", { context, url: `http://127.0.0.1:${address.port}${fixturePath}`, wait: "complete" });
+  const navigate = (path) => send("browsingContext.navigate", { context, url: `http://127.0.0.1:${address.port}${path}`, wait: "complete" });
 
-  async function called(name, ...args) {
+  async function inPage(description, fn, ...args) {
     const result = await send("script.callFunction", {
       target: { context }, awaitPromise: true,
-      functionDeclaration: `async () => JSON.stringify(await window.fixtures[${JSON.stringify(name)}](...${JSON.stringify(args)}) ?? null)`,
+      functionDeclaration: `async () => JSON.stringify(await (${fn})(...${JSON.stringify(args)}) ?? null)`,
     });
-    if (result.type === "exception") throw new Error(`${name}: ${result.exceptionDetails.text}`);
+    if (result.type === "exception") throw new Error(`${description}: ${result.exceptionDetails.text}`);
     return JSON.parse(result.result.value);
+  }
+
+  function called(name, ...args) {
+    return inPage(name, (name, ...args) => window.fixtures[name](...args), name, ...args);
   }
 
   async function snapshot(at) {
@@ -118,6 +122,89 @@ try {
   const click = (point) => pointer(...clickActions(point));
   const grab = (point) => [move(point), down];
   const drag = ({ from, to }) => pointer(...grab(from), move(to, 100), up);
+
+  async function smokeEditor() {
+    await navigate("/");
+    const waitForElement = (selector, text = null) => inPage(`wait for ${text ?? selector}`, (selector, text) => new Promise((resolve, reject) => {
+      const check = () => {
+        if (![...document.querySelectorAll(selector)].some((element) => text === null || element.textContent?.trim() === text)) return;
+        clearTimeout(timeout);
+        observer.disconnect();
+        resolve(null);
+      };
+      const observer = new MutationObserver(check);
+      const timeout = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error(`Editor never rendered ${text ?? selector}`));
+      }, 20_000);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      check();
+    }), selector, text);
+    const buttonCenter = (title) => inPage(`find ${title} button`, (title) => {
+      const button = [...document.querySelectorAll("main button")].find((button) => button.textContent?.trim() === title);
+      if (!(button instanceof HTMLButtonElement) || button.disabled) throw new Error(`No enabled ${title} button`);
+      button.scrollIntoView({ block: "center", inline: "nearest" });
+      const bounds = button.getBoundingClientRect();
+      return { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) };
+    }, title);
+    const paneState = () => inPage("read editor panes", () => ({
+      active: [...document.querySelectorAll('main button[aria-pressed="true"]')]
+        .map((button) => button.textContent?.trim())
+        .filter((text) => text === "Preview" || text === "Export"),
+      exportMounted: !!document.querySelector('section[aria-label="Export project"]'),
+      emptyPreview: document.querySelector("main")?.textContent?.includes("Add a visual clip to the timeline"),
+    }));
+    const playbackState = () => inPage("read playback and clip count", () => ({
+      status: document.querySelector("footer")?.textContent?.match(/\b(?:PAUSED|PLAYING)\b/)?.[0],
+      focused: document.activeElement?.textContent?.trim(),
+      clips: document.querySelectorAll("[data-timeline-clip]").length,
+    }));
+
+    // The workspace mounts after the layout's client-side AudioContext initialization.
+    await waitForElement("[data-timeline-pane]");
+    const preview = { active: ["Preview"], exportMounted: false, emptyPreview: true };
+    assert.deepEqual(await paneState(), preview, "The hydrated workspace starts in Preview");
+    await click(await buttonCenter("Export"));
+    assert.deepEqual(await paneState(), { active: ["Export"], exportMounted: true, emptyPreview: false }, "Export replaces Preview");
+    await click(await buttonCenter("Preview"));
+    assert.deepEqual(await paneState(), preview, "Preview replaces Export");
+
+    await inPage("import generated PNG", async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 16;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Could not create an image canvas");
+      ctx.fillStyle = "#20d060";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve, reject) => canvas.toBlob((png) => png ? resolve(png) : reject(new Error("Could not generate PNG"))));
+      const input = document.querySelector('main input[type="file"]');
+      if (!(input instanceof HTMLInputElement)) throw new Error("Editor file input is missing");
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], "editor-smoke.png", { type: "image/png" }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const add = "Add at playhead";
+    await waitForElement("main button:enabled", add);
+    await click(await buttonCenter(add));
+    await waitForElement("[data-preview-clip]");
+    const paused = { status: "PAUSED", focused: add, clips: 1 };
+    assert.deepEqual(await playbackState(), paused, "Adding one clip leaves the Add button focused");
+    await press("\uE00D"); // Space must reach the global capture handler, not the focused button.
+    assert.deepEqual(await playbackState(), { ...paused, status: "PLAYING" }, "Space starts playback without adding a clip");
+    await press("\uE00D");
+    assert.deepEqual(await playbackState(), paused, "Space pauses playback without adding a clip");
+
+    const wheelResize = await inPage("resize timeline with Alt + wheel", async () => {
+      const pane = document.querySelector("[data-timeline-pane]");
+      const before = pane.getBoundingClientRect().height;
+      const canceled = !pane.dispatchEvent(new WheelEvent("wheel", { altKey: true, deltaY: -48, bubbles: true, cancelable: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return { canceled, change: Math.round(pane.getBoundingClientRect().height - before) };
+    });
+    assert.deepEqual(wheelResize, { canceled: true, change: 48 }, "Alt + wheel resizes the timeline and consumes native scrolling");
+    console.log("PASS editor-route: hydration, pane switching, Space capture, and nonpassive Alt + wheel resize");
+  }
 
   async function snapshots(times) {
     const frames = [];
@@ -149,7 +236,11 @@ try {
     }
   }
 
-  if (suite !== "export") {
+  if (suite === "all" || suite === "smoke") await smokeEditor();
+  // Use a new document so the editor's stores and animation loop cannot leak into the fixtures.
+  if (suite !== "smoke") await navigate(fixturePath);
+
+  if (suite === "all" || suite === "preview") {
     await called("scene", false);
     for (const [label, at] of [["gap", 0.1], ["before-overlay", 0.3], ["layered-transform", 0.9], ["past-trim", 1.65]]) {
       await compare(`preview-${label}`, await snapshot(at), await called("expected", at), { tolerance: 3, changed: 0.005, mean: 0.5 });
@@ -212,12 +303,20 @@ try {
     assert.deepEqual(await called("trimTimings"), [[1.25, 1.5, 0, 0], [4, 2, 0, 0]]);
     console.log("PASS clip-trim-handles: left and right trims preserve the shared source");
 
+    const { from: scrubFrom, sweepTo, release, initialColor, finalSourceTime } = await called("scrubVideoScene");
+    await pointer(...grab(scrubFrom), move(sweepTo, 1600));
+    const heldFrames = (await called("heldScrubFrames")).filter((color) => color !== initialColor);
+    assert.ok(heldFrames.length >= 2, `Expected multiple new decoded frames before pointer release, got ${JSON.stringify(heldFrames)}`);
+    await pointer(move(release), up);
+    await called("waitForScrubFrame", finalSourceTime, "white");
+    console.log("PASS video-scrubbing: decoded frames during a held ruler drag and an exact trimmed frame on release");
+
     await drag(await called("transformDragScene"));
     assert.ok(await called("transformDragPosition") > 12, "Preview drag updates the playhead's transform key");
     console.log("PASS transform-automation: Inspector and Preview edit the same key");
   }
 
-  if (suite !== "preview") {
+  if (suite === "all" || suite === "export") {
     await called("checkOutputControls");
     console.log("PASS export-controls: narrow light/dark layout, validation, and settings persistence");
     await drag(await called("trackScene"));

@@ -2,19 +2,20 @@
   import Clip from "./Clip.svelte";
   import Runtime from "../Runtime.svelte";
   import Icon from "../Icon.svelte";
-  import { audioClips, paused, scaleFactor, scroll, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "$lib/stores";
+  import { audioClips, paused, scaleFactor, scroll, scrubbing, time, timelineTracks, timelineWidth, trackTargets, videoClips } from "$lib/stores";
   import { getRulerInterval } from "$lib/utils";
   import { getTimelineEnd } from "$lib/clip-timing";
   import { addTrack, moveTrack, removeTrack, reorderTrack, targetTrack, toggleTrack } from "$lib/track-edits";
   import { trackKind, trackLabel, trackMoveRange, trackRemovalDestination, type TrackKind } from "$lib/timeline-tracks";
-  import { afterUpdate, onDestroy, tick } from "svelte";
+  import { onDestroy } from "svelte";
+  import { on } from "svelte/events";
   import { createTrackReorderController, trackOffset } from "./track-reorder";
 
-  let viewport: HTMLDivElement;
-  let tracksViewport: HTMLDivElement;
-  let scrollbar: HTMLDivElement;
+  let viewport = $state<HTMLDivElement>()!;
+  let tracksViewport = $state<HTMLDivElement>()!;
   let scrubPointer: number | null = null;
-  let dropTrack: string | null = null;
+  let dropTrack = $state<string | null>(null);
+  let revealTrack = $state<string>();
   const trackReorder = createTrackReorderController({
     getViewport: () => tracksViewport,
     getRulerBottom: () => viewport.getBoundingClientRect().bottom,
@@ -22,7 +23,10 @@
     moveTrack, reorderTrack,
   });
   const trackPlacement = trackReorder.placement;
-  onDestroy(trackReorder.destroy);
+  onDestroy(() => {
+    trackReorder.destroy();
+    if (scrubPointer !== null) $scrubbing = false;
+  });
   const getTimelineLeft = () => viewport.getBoundingClientRect().left;
 
   function groupClips(clips: App.Clip[]) {
@@ -36,26 +40,34 @@
   }
 
 
-  $: clips = [...$videoClips, ...$audioClips];
-  $: lanes = groupClips(clips);
-  $: projectEnd = getTimelineEnd(clips);
-  $: contentWidth = Math.ceil(Math.max(30 * $scaleFactor, Math.max(projectEnd, $time) * $scaleFactor + $timelineWidth));
-  $: scrollLimit = Math.max(0, contentWidth - $timelineWidth);
-  $: if ($scroll > scrollLimit) $scroll = scrollLimit;
-  afterUpdate(() => {
-    if (scrollbar && Math.abs(scrollbar.scrollLeft - $scroll) >= 1) scrollbar.scrollLeft = $scroll;
+  let clips = $derived([...$videoClips, ...$audioClips]);
+  let lanes = $derived(groupClips(clips));
+  let projectEnd = $derived(getTimelineEnd(clips));
+  let contentWidth = $derived(Math.ceil(Math.max(30 * $scaleFactor, Math.max(projectEnd, $time) * $scaleFactor + $timelineWidth)));
+  let scrollLimit = $derived(Math.max(0, contentWidth - $timelineWidth));
+  $effect.pre(() => {
+    if ($scroll > scrollLimit) $scroll = scrollLimit;
   });
 
-  $: interval = getRulerInterval($scaleFactor);
-  $: tickWidth = interval * $scaleFactor;
-  $: firstTick = Math.floor($scroll / tickWidth);
-  $: ticks = Array.from({ length: Math.ceil($timelineWidth / tickWidth) + 2 }, (_, i) => firstTick + i);
+  let interval = $derived(getRulerInterval($scaleFactor));
+  let tickWidth = $derived(interval * $scaleFactor);
+  let firstTick = $derived(Math.floor($scroll / tickWidth));
+  let ticks = $derived(Array.from({ length: Math.ceil($timelineWidth / tickWidth) + 2 }, (_, i) => firstTick + i));
 
-  async function addLane(kind: TrackKind) {
-    const track = addTrack(kind);
-    await tick();
-    tracksViewport?.querySelector<HTMLElement>(`[data-track-row="${track.id}"]`)?.scrollIntoView({ block: "nearest" });
+  function addLane(kind: TrackKind) {
+    revealTrack = addTrack(kind).id;
   }
+
+  $effect(() => {
+    if (!revealTrack || !tracksViewport || !viewport) return;
+    const row = tracksViewport.querySelector<HTMLElement>(`[data-track-row="${revealTrack}"]`);
+    if (!row) return;
+    const { top, bottom } = row.getBoundingClientRect();
+    const firstVisible = viewport.getBoundingClientRect().bottom;
+    const lastVisible = tracksViewport.getBoundingClientRect().bottom;
+    if (bottom > lastVisible) tracksViewport.scrollTop += bottom - lastVisible;
+    else if (top < firstVisible) tracksViewport.scrollTop += top - firstVisible;
+  });
 
 
   function getDropTrack(clip: App.Clip, clientX: number, clientY: number) {
@@ -74,6 +86,7 @@
     if (!(target instanceof HTMLElement) || !target.hasAttribute("data-scrub") || !event.isPrimary || event.button !== 0 || scrubPointer !== null) return;
     scrubPointer = event.pointerId;
     target.setPointerCapture(event.pointerId);
+    $scrubbing = true;
     $paused = true;
     seek(event.clientX);
   }
@@ -83,7 +96,10 @@
   }
 
   function finishScrub(event: PointerEvent) {
-    if (event.pointerId === scrubPointer) scrubPointer = null;
+    if (event.pointerId !== scrubPointer) return;
+    if (event.type === "pointerup") seek(event.clientX);
+    scrubPointer = null;
+    $scrubbing = false;
   }
 
   function pan(event: WheelEvent) {
@@ -106,22 +122,32 @@
   <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]" role="region" aria-label="Timeline tracks"
     bind:this={tracksViewport}
     class:reordering={$trackPlacement !== null}
-    on:wheel|nonpassive={pan}
-    on:pointerdown={startScrub}
-    on:pointermove={moveScrub}
-    on:pointermove={trackReorder.move}
-    on:pointerup={trackReorder.drop}
-    on:pointercancel={trackReorder.cancel}
-    on:lostpointercapture={finishScrub}
-    on:lostpointercapture={trackReorder.cancel}
+    {@attach (node) => on(node, "wheel", pan, { passive: false })}
+    onpointerdown={startScrub}
+    onpointermove={(event) => {
+      moveScrub(event);
+      trackReorder.move(event);
+    }}
+    onpointerup={(event) => {
+      finishScrub(event);
+      trackReorder.drop(event);
+    }}
+    onpointercancel={(event) => {
+      finishScrub(event);
+      trackReorder.cancel(event);
+    }}
+    onlostpointercapture={(event) => {
+      finishScrub(event);
+      trackReorder.cancel(event);
+    }}
   >
     <div class="flex min-h-full flex-col">
       <div class="sticky top-0 z-20 flex h-7 shrink-0 bg-[var(--raised)]">
         <div class="track-header flex items-center justify-between gap-1 border-b border-[var(--line)] px-1.5">
           <span class="editor-label sr-only sm:not-sr-only">Tracks</span>
           <div class="ml-auto flex gap-1">
-            <button type="button" class="track-button text-[var(--video)]" aria-label="Add video track" title="Add video track" on:click={() => addLane("video")}>+V</button>
-            <button type="button" class="track-button text-[var(--audio)]" aria-label="Add audio track" title="Add audio track" on:click={() => addLane("audio")}>+A</button>
+            <button type="button" class="track-button text-[var(--video)]" aria-label="Add video track" title="Add video track" onclick={() => addLane("video")}>+V</button>
+            <button type="button" class="track-button text-[var(--audio)]" aria-label="Add audio track" title="Add audio track" onclick={() => addLane("audio")}>+A</button>
           </div>
         </div>
         <div data-scrub class="time-lane ruler touch-none cursor-crosshair border-b border-[var(--line)]" bind:this={viewport} bind:clientWidth={$timelineWidth}>
@@ -151,18 +177,18 @@
         <div data-track-row={track.id} class="relative h-8 shrink-0 scroll-mt-7" class:dragging>
           <div class="track-row-content flex h-full" style:transform={offset ? `translateY(${offset}px)` : "none"}>
             <div class="track-header flex items-center gap-0.5 border-b border-[var(--line)] px-1.5" class:targeted={isTarget} style:--track-color={track.kind === "video" ? "var(--video)" : "var(--audio)"}>
-              <button type="button" class="track-button grip touch-none" aria-label={`Reorder ${label}`} title={`Drag to reorder ${label}, or use the arrow keys`} disabled={range.first === range.last} on:pointerdown={(event) => { if (scrubPointer === null) trackReorder.start(event, track.id); }} on:keydown={(event) => trackReorder.keydown(event, track.id)}>
+              <button type="button" class="track-button grip touch-none" aria-label={`Reorder ${label}`} title={`Drag to reorder ${label}, or use the arrow keys`} disabled={range.first === range.last} onpointerdown={(event) => { if (scrubPointer === null) trackReorder.start(event, track.id); }} onkeydown={(event) => trackReorder.keydown(event, track.id)}>
                 <span class="grip-dots" aria-hidden="true"></span>
               </button>
-              <button type="button" class="track-target min-w-0 flex-1 truncate text-left" aria-label={`Target ${label}`} aria-pressed={isTarget} title={`Target ${label} for new clips`} on:click={() => targetTrack(track.id)}>{label}</button>
-              <button type="button" class="track-button track-switch" class:engaged={!track.enabled} aria-label={track.kind === "video" ? `Visibility ${label}` : `Mute ${label}`} aria-pressed={track.kind === "video" ? track.enabled : !track.enabled} title={outputAction} on:click={() => toggleTrack(track.id, "enabled")}>
+              <button type="button" class="track-target min-w-0 flex-1 truncate text-left" aria-label={`Target ${label}`} aria-pressed={isTarget} title={`Target ${label} for new clips`} onclick={() => targetTrack(track.id)}>{label}</button>
+              <button type="button" class="track-button track-switch" class:engaged={!track.enabled} aria-label={track.kind === "video" ? `Visibility ${label}` : `Mute ${label}`} aria-pressed={track.kind === "video" ? track.enabled : !track.enabled} title={outputAction} onclick={() => toggleTrack(track.id, "enabled")}>
                 <span aria-hidden="true"><Icon name={track.kind === "video" ? (track.enabled ? "Eye" : "EyeOff") : (track.enabled ? "Speaker" : "SpeakerOff")} color="currentColor" /></span>
               </button>
-              <button type="button" class="track-button track-switch" class:engaged={track.locked} aria-label={`Lock ${label}`} aria-pressed={track.locked} title={track.locked ? `Unlock ${label}` : `Lock ${label}`} on:click={() => toggleTrack(track.id, "locked")}>
+              <button type="button" class="track-button track-switch" class:engaged={track.locked} aria-label={`Lock ${label}`} aria-pressed={track.locked} title={track.locked ? `Unlock ${label}` : `Lock ${label}`} onclick={() => toggleTrack(track.id, "locked")}>
                 <span aria-hidden="true"><Icon name={track.locked ? "Lock" : "Unlock"} color="currentColor" /></span>
               </button>
               {#if canRemove}
-                <button type="button" class="track-button track-remove" aria-label={`Remove ${label}`} title={`Remove ${label} and move its clips to the adjacent ${track.kind} track`} on:click={() => removeTrack(track.id)}>×</button>
+                <button type="button" class="track-button track-remove" aria-label={`Remove ${label}`} title={`Remove ${label} and move its clips to the adjacent ${track.kind} track`} onclick={() => removeTrack(track.id)}>×</button>
               {/if}
             </div>
             <div data-scrub data-track-lane={track.id} class="time-lane time-grid border-b border-[var(--line)]" class:drop-target={dropTrack === track.id}>

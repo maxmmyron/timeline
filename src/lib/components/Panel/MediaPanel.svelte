@@ -6,15 +6,15 @@
   import Icon from "../Icon.svelte";
   import { canEditTrack, trackKind, trackLabel } from "$lib/timeline-tracks";
 
-  let uploadInput: HTMLInputElement;
-  let dragDepth = 0;
-  let announcement = "";
+  let uploadInput = $state<HTMLInputElement>();
+  let dragDepth = $state(0);
+  let announcement = $state("");
 
-  $: destinations = Object.fromEntries($timelineTracks.map((track) => [track.id, trackLabel(track)]));
-  $: videoTarget = destinations[$trackTargets.video];
-  $: audioTarget = destinations[$trackTargets.audio];
-  $: protectedMedia = new Set([...$videoClips, ...$audioClips]
-    .filter((clip) => !canEditTrack($timelineTracks, clip.trackId, trackKind(clip.type))).map((clip) => clip.media.uuid));
+  const destinations = $derived(Object.fromEntries($timelineTracks.map((track) => [track.id, trackLabel(track)])));
+  const videoTarget = $derived(destinations[$trackTargets.video]);
+  const audioTarget = $derived(destinations[$trackTargets.audio]);
+  const protectedMedia = $derived(new Set([...$videoClips, ...$audioClips]
+    .filter((clip) => !canEditTrack($timelineTracks, clip.trackId, trackKind(clip.type))).map((clip) => clip.media.uuid)));
 
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
 
@@ -44,22 +44,22 @@
   }
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions (The Import button is the keyboard alternative to dropping files.) -->
 <div
   class="flex h-full flex-col gap-1.5 border border-transparent p-2"
   class:drop-active={dragDepth > 0}
-  on:dragenter={(event) => {
+  ondragenter={(event) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
     dragDepth++;
   }}
-  on:dragover={(event) => {
+  ondragover={(event) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
   }}
-  on:dragleave={() => (dragDepth = Math.max(0, dragDepth - 1))}
-  on:drop={(event) => {
+  ondragleave={() => (dragDepth = Math.max(0, dragDepth - 1))}
+  ondrop={(event) => {
     dragDepth = 0;
     if (!event.dataTransfer?.files.length) return;
     event.preventDefault();
@@ -72,14 +72,14 @@
     type="file"
     accept="video/*,audio/*,image/*"
     multiple
-    on:change={(event) => {
+    onchange={(event) => {
       const input = event.currentTarget;
       if (input.files) upload(input.files);
       input.value = "";
     }}
   />
   <div class="flex items-center justify-between gap-2">
-    <button type="button" class="editor-control flex items-center gap-1.5 px-2 py-1 font-medium" on:click={() => uploadInput.click()}>
+    <button type="button" class="editor-control flex items-center gap-1.5 px-2 py-1 font-medium" onclick={() => uploadInput?.click()}>
       <span class="h-4 w-4" aria-hidden="true"><Icon name="Import" color="currentColor" /></span>
       Import media
     </button>
@@ -105,13 +105,13 @@
             {:then media}
               <p class="text-xs capitalize text-[var(--muted)]">{media.type}{media.type !== "image" ? ` · ${Number(media.duration.toFixed(2))} s` : ""}</p>
               {@const blocked = !canAddMediaToTimeline(media.type, $timelineTracks, $trackTargets)}
-              <button type="button" class="editor-control mt-1.5 px-2 py-0.5 text-xs disabled:opacity-50" disabled={blocked} title={blocked ? "Choose an unlocked target track first" : undefined} on:click={() => addClip(media)}>Add at playhead</button>
+              <button type="button" class="editor-control mt-1.5 px-2 py-0.5 text-xs disabled:opacity-50" disabled={blocked} title={blocked ? "Choose an unlocked target track first" : undefined} onclick={() => addClip(media)}>Add at playhead</button>
               <span class="text-[10px] text-[var(--muted)]" title="Target tracks">{media.type === "video" ? `${videoTarget}/${audioTarget}` : media.type === "audio" ? audioTarget : videoTarget}{blocked ? " · locked" : ""}</span>
             {:catch error}
               <p role="status" class="text-xs text-[var(--danger)]">{error instanceof Error ? error.message : "Could not import this file."}</p>
             {/await}
           </div>
-          <button type="button" class="editor-control h-6 w-6 shrink-0 disabled:opacity-50" disabled={protectedMedia.has(entry.uuid)} title={protectedMedia.has(entry.uuid) ? "This source is used on a locked track" : undefined} aria-label={`Remove ${entry.title}`} on:click={() => removeMedia(entry)}>×</button>
+          <button type="button" class="editor-control h-6 w-6 shrink-0 disabled:opacity-50" disabled={protectedMedia.has(entry.uuid)} title={protectedMedia.has(entry.uuid) ? "This source is used on a locked track" : undefined} aria-label={`Remove ${entry.title}`} onclick={() => removeMedia(entry)}>×</button>
         </li>
       {/each}
     </ul>

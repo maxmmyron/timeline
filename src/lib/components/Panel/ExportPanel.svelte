@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { get } from "svelte/store";
   import { audioClips, exportSettings, paused, res, timelineTracks, videoClips, volumeMultiplier } from "$lib/stores";
   import { outputFrameCount, planExport } from "$lib/export-plan";
   import { EXPORT_FORMATS, MAX_EXPORT_FPS, MIN_EXPORT_FPS, validExportDimension, validExportFps, type ExportFormat } from "$lib/export-settings";
@@ -8,20 +9,21 @@
   import { getTimelineEnd } from "$lib/clip-timing";
 
   const formats = Object.keys(EXPORT_FORMATS) as ExportFormat[];
-  let width: number | undefined = $res[0];
-  let height: number | undefined = $res[1];
-  let fps: number | undefined = $exportSettings.fps;
-  let job: AbortController | null = null;
-  let status: ExportProgress | null = null;
-  let speed: number | null = null;
-  let hasFrame = false;
-  let error = "";
-  let canvas: HTMLCanvasElement;
-  let download: { url: string; filename: string } | null = null;
-  $: duration = getTimelineEnd([...$videoClips, ...$audioClips]);
-  $: validSize = validExportDimension(width) && validExportDimension(height);
-  $: validFps = validExportFps(fps);
-  $: frames = validExportFps(fps) && duration > 0 ? outputFrameCount(duration, fps) : 0;
+  const [initialWidth, initialHeight] = get(res);
+  let width = $state<number | undefined>(initialWidth);
+  let height = $state<number | undefined>(initialHeight);
+  let fps = $state<number | undefined>(get(exportSettings).fps);
+  let job = $state<AbortController | null>(null);
+  let status = $state.raw<ExportProgress | null>(null);
+  let speed = $state<number | null>(null);
+  let hasFrame = $state(false);
+  let error = $state("");
+  let canvas = $state<HTMLCanvasElement>();
+  let download = $state.raw<{ url: string; filename: string } | null>(null);
+  const duration = $derived(getTimelineEnd([...$videoClips, ...$audioClips]));
+  const validSize = $derived(validExportDimension(width) && validExportDimension(height));
+  const validFps = $derived(validExportFps(fps));
+  const frames = $derived(validExportFps(fps) && duration > 0 ? outputFrameCount(duration, fps) : 0);
 
   function commitResolution() {
     if (validExportDimension(width) && validExportDimension(height)) $res = [width, height];
@@ -42,7 +44,7 @@
   });
 
   async function start() {
-    if (job || !validExportFps(fps)) return;
+    if (job || !canvas || !validExportFps(fps)) return;
     const controller = new AbortController();
     const startedAt = performance.now();
     job = controller;
@@ -92,11 +94,11 @@
         <div class="grid grid-cols-2 gap-x-2 gap-y-3 pt-1">
           <label class="grid min-w-0 gap-1">
             <span>Width <small class="text-[var(--muted)]">px</small></span>
-            <input class="editor-control w-full min-w-0 px-2 py-1.5" type="number" name="width" min="2" step="2" bind:value={width} on:change={commitResolution} />
+            <input class="editor-control w-full min-w-0 px-2 py-1.5" type="number" name="width" min="2" step="2" bind:value={width} onchange={commitResolution} />
           </label>
           <label class="grid min-w-0 gap-1">
             <span>Height <small class="text-[var(--muted)]">px</small></span>
-            <input class="editor-control w-full min-w-0 px-2 py-1.5" type="number" name="height" min="2" step="2" bind:value={height} on:change={commitResolution} />
+            <input class="editor-control w-full min-w-0 px-2 py-1.5" type="number" name="height" min="2" step="2" bind:value={height} onchange={commitResolution} />
           </label>
           <label class="grid min-w-0 gap-1">
             <span>Format</span>
@@ -108,7 +110,7 @@
           </label>
           <label class="grid min-w-0 gap-1">
             <span>Frame rate <small class="text-[var(--muted)]">fps</small></span>
-            <input class="editor-control w-full min-w-0 px-2 py-1.5" type="number" name="fps" min={MIN_EXPORT_FPS} max={MAX_EXPORT_FPS} step="any" bind:value={fps} on:change={commitFps} />
+            <input class="editor-control w-full min-w-0 px-2 py-1.5" type="number" name="fps" min={MIN_EXPORT_FPS} max={MAX_EXPORT_FPS} step="any" bind:value={fps} onchange={commitFps} />
           </label>
           <p id="format-detail" class="col-span-2 text-[11px] text-[var(--muted)]">{EXPORT_FORMATS[$exportSettings.format].detail}</p>
         </div>
@@ -150,9 +152,9 @@
         <p role="status" class="text-[11px] text-[var(--muted)]">{status?.text ?? (duration > 0 ? "Ready to export locally" : "Add a clip to start")}</p>
         <div class="flex flex-wrap gap-2">
           {#if job}
-            <button class="editor-control px-3 py-1.5" type="button" on:click={() => job?.abort()}>Cancel</button>
+            <button class="editor-control px-3 py-1.5" type="button" onclick={() => job?.abort()}>Cancel</button>
           {:else}
-            <button class="export-primary px-3 py-1.5" type="button" disabled={duration <= 0 || !validSize || !validFps} on:click={start}>Export video</button>
+            <button class="export-primary px-3 py-1.5" type="button" disabled={duration <= 0 || !validSize || !validFps} onclick={start}>Export video</button>
           {/if}
           {#if download}
             <a class="editor-control px-3 py-1.5 text-[var(--accent)] hover:underline" href={download.url} download={download.filename}>Download {download.filename}</a>
